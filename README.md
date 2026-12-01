@@ -48,7 +48,7 @@ root `plugin.json` marker, whose documented `skills/*/SKILL.md` discovery is che
 offline. The native marker declares only name/description and adds no hooks,
 servers, settings, or permission grants. Actual native agy loading is unverified.
 
-Claude plugin version: `0.1.3`.
+Claude plugin version: `0.1.4`.
 See [compatibility and sources](COMPATIBILITY.md) for current-doc differences
 and verification limits.
 

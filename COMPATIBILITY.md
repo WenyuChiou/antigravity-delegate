@@ -2,9 +2,15 @@
 
 The initial audit below was checked 2026-10-02 against source `a9c60d4`
 and Claude manifest `0.1.0`; `--model` was rechecked 2026-10-17.
-The 2026-10-25 update targets Claude plugin `0.1.3` and adds independent
-effort forwarding. The Google-native root marker remains capability-minimal
-and has no version field under the documented Google schema.
+The 2026-10-25 update targeted Claude plugin `0.1.3` with independent
+effort forwarding. The 2026-12-01 update targets Claude plugin `0.1.4` and
+hardens `run_agy.sh` (MSYS2 path normalization, duplicate `--verify-sentinel`
+rejection, workspace-relative `--verify-file` resolution, stdin closure, cleanup
+traps, portable timeout, and opt-in `--scope-check`), adds PowerShell wrapper
+`scripts/run_agy.ps1` (mirrored to `skills/antigravity-delegate/scripts/run_agy.ps1`),
+and adds CI across `ubuntu-latest` and `windows-latest`. The Google-native root
+marker remains capability-minimal and has no version field under the documented
+Google schema.
 
 ## Three independent surfaces
 

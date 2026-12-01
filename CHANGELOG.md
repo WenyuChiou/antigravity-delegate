@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.4] - 2026-12-01
+
+- Harden `scripts/run_agy.sh` (and mirrored `skills/antigravity-delegate/scripts/run_agy.sh`):
+  - Normalize MSYS2/Git Bash `/c/...` brief and workspace paths via `cygpath -m` before embedding into prompt text and `--add-dir`.
+  - Reject duplicate `--verify-sentinel` flags with exit `2`.
+  - Resolve relative `--verify-file` paths against the granted workspace while keeping `set -f` active so glob characters remain literal.
+  - Close `agy` child stdin (`</dev/null`), add `EXIT INT TERM` cleanup traps for status and scope temp files, and add portable timeout detection (`timeout` -> `gtimeout` -> Python `subprocess.run(..., timeout=SECS)` returning `124`).
+  - Add opt-in `--scope-check` with repeatable `--allowed <path>` and `--expected <path>` invoking `RESEARCH_HUB_BIN` (`research-hub context check-scope`), failing closed (`exit 2`) if `--allowed` or the binary is missing and returning `exit 3` on post-run scope violation.
+- Add PowerShell wrapper `scripts/run_agy.ps1` (mirrored byte-for-byte to `skills/antigravity-delegate/scripts/run_agy.ps1`) supporting both `run_agy.sh` CLI syntax and PowerShell named flags (`-BriefPath`, `-Workspace`, `-TimeoutSec`, `-VerifyFile`, `-VerifySentinel`, `-Model`, `-Effort`, `-ScopeCheck`, `-Allowed`, `-Expected`), with closed stdin, bounded process-tree timeout (`exit 124`), 10 MiB capped BOM-free UTF-8 log, auth/quota exit-4 classification, verify-file/sentinel checks, and `--scope-check`.
+- Add GitHub Actions CI workflow `.github/workflows/test.yml` across `ubuntu-latest` and `windows-latest`.
+- Extend `tests/test_run_agy.sh` (`T39+`), `tests/test_plugin_layout.py` (`run_agy.ps1` byte parity and `0.1.4`), and add `tests/test_run_agy_ps1.py` exercising both PowerShell wrapper copies on Windows PowerShell 5.1.
+
 ## [0.1.3] - 2026-10-25
 
 - Add independent optional `--effort <level>` to both wrapper entrypoints;

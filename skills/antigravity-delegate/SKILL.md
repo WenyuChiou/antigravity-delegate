@@ -50,16 +50,22 @@ Four legacy facts behind the explicit wrapper flags:
    installed version's supported sign-in flow; never paste credentials or
    OAuth codes into delegated non-interactive tasks.
 
-Canonical invocation (or use `scripts/run_agy.sh`, which wraps all of it
-and adds: agy pre-flight check; `--verify-file <path>` /
-`--verify-sentinel <string>` result-contract enforcement — exit 3 when
+Canonical invocation (or use `scripts/run_agy.sh` / `scripts/run_agy.ps1`
+— v0.1.4 — which wraps all of it and adds: agy pre-flight check; closed child
+stdin and cleanup traps; MSYS2 `/c/...` path normalization on Git Bash;
+portable timeout with `timeout` / `gtimeout` / Python fallback; `--verify-file
+<path>` (relative paths resolved against workspace with literal glob handling) /
+single `--verify-sentinel <string>` result-contract enforcement — exit 3 when
 agy claims success without producing the named output (F13 "liar mode");
-auth/quota classification — exit 4 with a re-auth hint when a NONZERO agy
-exit matches credential/rate-limit signatures, never reclassifying a
+opt-in `--scope-check` with `--allowed <path>` / `--expected <path>` via
+`research-hub context check-scope` — exit 2 on invalid setup, exit 3 on scope
+violation; auth/quota classification — exit 4 with a re-auth hint when a
+NONZERO agy exit matches credential/rate-limit signatures, never reclassifying a
 success; independent optional `--model <id>` and `--effort <level>` overrides.
-Hardened 2026-07-14; subsequent offline compatibility checks expanded the suite in
-`tests/test_run_agy.sh`, including a glob decoy, oversized log drain and
-model/effort pass-through; caveat: agy may
+Hardened 2026-07-14 and updated 2026-12-01 (`0.1.4`); subsequent offline
+compatibility checks expanded the suite in `tests/test_run_agy.sh` and
+`tests/test_run_agy_ps1.py`, including a glob decoy, oversized log drain,
+model/effort pass-through, and scope verification; caveat: agy may
 natively exit 2/3/4 — disambiguate wrapper-injected codes by the stderr
 line, not the number alone. Note mc12's k=5 was measured on the
 pre-hardening wrapper — additions are additive and a post-hardening n=1
