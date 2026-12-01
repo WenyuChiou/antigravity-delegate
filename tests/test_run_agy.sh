@@ -48,6 +48,7 @@ case "${STUB_MODE:-ok}" in
   effort_fail) printf '%s\n' "$@" > "$STUB_ARGS"; echo "model does not support requested reasoning effort" >&2; exit 7 ;;
   auth_fail)   echo "Error: IneligibleTierError - credential rejected" >&2; exit 1 ;;
   generic_fail) echo "Error: something unrelated broke" >&2; exit 1 ;;
+  capture_stdin) cat > "$STUB_STDIN"; echo "DONE"; exit 0 ;;
 esac
 EOF
 chmod +x "$STUB"
@@ -209,6 +210,112 @@ rm -f "$ARGS"
 STUB_MODE=record_args sh "$WRAPPER" "$BRIEF" "$WS" 60 --effort 'high; literal value' >/dev/null 2>&1
 t T38_effort_argument_is_data 0 $?
 [ "$(effort_after_flag)" = 'high; literal value' ]; t T38b_effort_single_argv_entry 0 $?
+
+# T39: duplicate --verify-sentinel rejected with exit 2 before agy runs
+rm -f "$ARGS"
+STUB_MODE=record_args sh "$WRAPPER" "$BRIEF" "$WS" 60 --verify-sentinel "A" --verify-sentinel "B" >/dev/null 2>&1
+t T39_duplicate_verify_sentinel 2 $?
+[ ! -e "$ARGS" ]; t T39b_duplicate_sentinel_agy_not_run 0 $?
+
+# T40: relative --verify-file resolved against $WS from a different cwd
+OTHERCWD="$TMP/othercwd"; mkdir -p "$OTHERCWD"
+printf 'decoy SENTINEL-OK\n' > "$OTHERCWD/rel_only_in_cwd.md"
+rm -f "$WS/rel_in_ws.md"
+( cd "$OTHERCWD" && STUB_MODE=ok sh "$WRAPPER" "$BRIEF" "$WS" 60 --verify-file "rel_only_in_cwd.md" --verify-sentinel "SENTINEL-OK" ) >/dev/null 2>&1
+t T40_relative_verify_ignores_cwd_decoy 3 $?
+STUB_OUT="$WS/rel_in_ws.md"
+( cd "$OTHERCWD" && STUB_MODE=ok_write sh "$WRAPPER" "$BRIEF" "$WS" 60 --verify-file "rel_in_ws.md" --verify-sentinel "SENTINEL-OK" ) >/dev/null 2>&1
+t T40b_relative_verify_resolves_to_ws 0 $?
+STUB_OUT="$OUT"
+
+# T41: child stdin is closed (</dev/null) even when caller pipes stdin
+STDIN_CAPTURED="$TMP/stdin_captured.txt"
+export STUB_STDIN="$STDIN_CAPTURED"
+rm -f "$STDIN_CAPTURED"
+printf 'SHOULD_NOT_REACH_AGY\n' | STUB_MODE=capture_stdin sh "$WRAPPER" "$BRIEF" "$WS" 60 >/dev/null 2>&1
+t T41_closed_stdin_exits_0 0 $?
+[ -f "$STDIN_CAPTURED" ] && [ ! -s "$STDIN_CAPTURED" ]; t T41b_stdin_was_empty 0 $?
+
+# T42-T45: opt-in --scope-check
+RH_STUB="$TMP/rh_stub"
+cat > "$RH_STUB" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" >> "$RH_ARGS"
+case "$*" in
+  *--write-snapshot*)
+    prev=""
+    snap=""
+    for a in "$@"; do
+      if [ "$prev" = "--write-snapshot" ]; then snap="$a"; break; fi
+      prev="$a"
+    done
+    [ -n "$snap" ] && printf '{"files":0}\n' > "$snap"
+    exit 0
+    ;;
+  *)
+    exit "${RH_CHECK_EXIT:-0}"
+    ;;
+esac
+EOF
+chmod +x "$RH_STUB"
+export RH_ARGS="$TMP/rh_args.txt"
+
+rm -f "$ARGS"
+RESEARCH_HUB_BIN="$RH_STUB" STUB_MODE=record_args sh "$WRAPPER" "$BRIEF" "$WS" 60 --scope-check >/dev/null 2>&1
+t T42_scope_check_missing_allowed 2 $?
+[ ! -e "$ARGS" ]; t T42b_scope_missing_allowed_no_agy 0 $?
+
+rm -f "$ARGS"
+RESEARCH_HUB_BIN="$TMP/definitely-no-research-hub" STUB_MODE=record_args sh "$WRAPPER" "$BRIEF" "$WS" 60 --scope-check --allowed "a.md" >/dev/null 2>&1
+t T43_scope_check_missing_bin 2 $?
+[ ! -e "$ARGS" ]; t T43b_scope_missing_bin_no_agy 0 $?
+
+GITWS="$TMP/gitws"; mkdir -p "$GITWS"
+git -C "$GITWS" init >/dev/null 2>&1
+git -C "$GITWS" config user.email "test@example.com"
+git -C "$GITWS" config user.name "Test"
+printf 'init\n' > "$GITWS/a.md"
+git -C "$GITWS" add a.md
+git -C "$GITWS" commit -m "init" >/dev/null 2>&1
+HEAD_SHA="$(git -C "$GITWS" rev-parse --verify HEAD)"
+
+rm -f "$RH_ARGS"
+RESEARCH_HUB_BIN="$RH_STUB" RH_CHECK_EXIT=0 STUB_MODE=ok sh "$WRAPPER" "$BRIEF" "$GITWS" 60 --scope-check --allowed "a.md" --allowed "b.md" --expected "out.md" >/dev/null 2>&1
+t T44_scope_check_pass 0 $?
+grep -qx -- "--baseline-commit" "$RH_ARGS" && grep -qx -- "$HEAD_SHA" "$RH_ARGS"; t T44b_baseline_commit_passed 0 $?
+grep -qx -- "--allowed" "$RH_ARGS" && grep -qx -- "a.md" "$RH_ARGS" && grep -qx -- "b.md" "$RH_ARGS"; t T44c_allowed_paths_passed 0 $?
+grep -qx -- "--expected" "$RH_ARGS" && grep -qx -- "out.md" "$RH_ARGS" && grep -qx -- "--no-compile" "$RH_ARGS"; t T44d_expected_and_nocompile_passed 0 $?
+SNAP_ARG="$(awk 'prev == "--write-snapshot" { print; exit } { prev = $0 }' "$RH_ARGS")"
+case "$SNAP_ARG" in
+  "$GITWS"/*|*"/gitws/"*) echo "FAIL T44e_snapshot_outside_ws (inside ws: $SNAP_ARG)"; FAILS=$((FAILS+1)) ;;
+  *) [ -n "$SNAP_ARG" ] && echo "PASS T44e_snapshot_outside_ws (exit 0)" || { echo "FAIL T44e_snapshot_outside_ws (empty)"; FAILS=$((FAILS+1)); } ;;
+esac
+
+rm -f "$RH_ARGS"
+RESEARCH_HUB_BIN="$RH_STUB" RH_CHECK_EXIT=1 STUB_MODE=ok sh "$WRAPPER" "$BRIEF" "$GITWS" 60 --scope-check --allowed "a.md" >/dev/null 2>"$TMP/scope_err.txt"
+t T45_scope_check_fail 3 $?
+grep -q 'run_agy: SCOPE CHECK FAILED (exit 3)' "$TMP/scope_err.txt"; t T45b_scope_fail_stderr 0 $?
+
+# T46: MSYS2 /c/... path normalization on Windows Git Bash
+case "$(uname -s 2>/dev/null || true)" in
+  MINGW*|MSYS*|CYGWIN*)
+    if command -v cygpath >/dev/null 2>&1; then
+      rm -f "$ARGS"
+      STUB_MODE=record_args sh "$WRAPPER" "$BRIEF" "$WS" 60 >/dev/null 2>&1
+      t T46_msys_runs 0 $?
+      ADD_DIR_ARG="$(awk 'prev == "--add-dir" { print; exit } { prev = $0 }' "$ARGS")"
+      case "$ADD_DIR_ARG" in
+        [A-Za-z]:/*) echo "PASS T46b_add_dir_normalized_mixed (exit 0)" ;;
+        *) echo "FAIL T46b_add_dir_normalized_mixed — got '$ADD_DIR_ARG'"; FAILS=$((FAILS+1)) ;;
+      esac
+      PROMPT_ARG="$(awk 'prev == "--print" { print; exit } { prev = $0 }' "$ARGS")"
+      case "$PROMPT_ARG" in
+        "Read "[A-Za-z]:/*) echo "PASS T46c_brief_normalized_mixed (exit 0)" ;;
+        *) echo "FAIL T46c_brief_normalized_mixed — got '$PROMPT_ARG'"; FAILS=$((FAILS+1)) ;;
+      esac
+    fi
+    ;;
+esac
 
 echo "failures: $FAILS"
 exit "$FAILS"

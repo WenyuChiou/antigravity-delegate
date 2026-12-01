@@ -5,19 +5,21 @@
 # plan-only+silent without accept-edits, and the default request-review
 # tool permission cannot be answered non-interactively — mc11), capped
 # log, bounded timeout, TRUE exit-code propagation, verify-file guard,
-# auth/quota failure classification.
+# auth/quota failure classification, and opt-in scope verification.
 #
 # Usage: run_agy.sh <absolute-brief-path> <absolute-workspace-dir> [timeout-sec>30]
 #                   [--verify-file <path>]... [--verify-sentinel <string>]
 #                   [--model <id>] [--effort <level>]
+#                   [--scope-check] [--allowed <path>]... [--expected <path>]...
 # --model passes `agy --model <id>` (ids: `agy models`); without it agy's
 # own default model applies. The wrapper never picks a model itself.
 # --effort is an independent per-call override; agy validates model support.
 # Exit: agy's (or timeout's, e.g. 124) exit code;
-#       2 usage/environment error (bad args, missing brief/workspace/agy);
-#       3 verify failed — agy exited 0 but a --verify-file output is
-#         missing/empty or lacks the --verify-sentinel (F13 "liar mode":
-#         a delegate claiming completion without producing output);
+#       2 usage/environment error (bad args, missing brief/workspace/agy,
+#         duplicate --verify-sentinel, invalid --scope-check setup);
+#       3 verify/scope failed — agy exited 0 but a --verify-file output is
+#         missing/empty, lacks --verify-sentinel (F13 "liar mode"), or
+#         opt-in --scope-check detected out-of-scope edits / missing expected files;
 #       4 auth/quota failure — agy exited NONZERO and the log matches
 #         known credential/rate-limit signatures (re-auth: run `agy`
 #         interactively once; storage depends on installed agy version).
@@ -27,15 +29,27 @@
 #         like "quota" or "unauthorized"); the hint is heuristic and can
 #         misfire on unrelated failures whose logs mention these words.
 # Collision caveat: agy itself may natively exit 2/3/4; the wrapper
-# injects 3 only when RC=0 (verify guard) and 4 only on RC!=0 + log
+# injects 3 only when RC=0 (verify/scope guard) and 4 only on RC!=0 + log
 # match — a native agy 3/4 passes through unchanged, so disambiguate by
-# the stderr line ('VERIFY FAILED' / 'reclassified as AUTH/QUOTA' vs the
-# generic passthrough message), not by the number alone.
+# the stderr line ('VERIFY FAILED' / 'SCOPE CHECK FAILED' / 'reclassified
+# as AUTH/QUOTA' vs the generic passthrough message), not by the number alone.
 set -u
+
+norm_path() {
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"
+        return
+      fi
+      ;;
+  esac
+  printf '%s\n' "$1"
+}
 
 BRIEF="${1:-}"; WS="${2:-}"
 if [ -z "$BRIEF" ] || [ -z "$WS" ]; then
-  echo "usage: run_agy.sh <absolute-brief-path> <absolute-workspace-dir> [timeout-sec>30] [--verify-file <path>]... [--verify-sentinel <string>] [--model <id>] [--effort <level>]" >&2
+  echo "usage: run_agy.sh <absolute-brief-path> <absolute-workspace-dir> [timeout-sec>30] [--verify-file <path>]... [--verify-sentinel <string>] [--model <id>] [--effort <level>] [--scope-check] [--allowed <path>]... [--expected <path>]..." >&2
   exit 2
 fi
 shift 2
@@ -49,13 +63,17 @@ if [ $# -gt 0 ]; then
   esac
 fi
 
-# Optional flags. POSIX sh has no arrays: newline-join the verify paths
+# Optional flags. POSIX sh has no arrays: newline-join repeatable path lists
 # (paths with embedded newlines are not supported — acceptable for .ai/
-# result files, which this guard exists to check).
+# result files and scope paths, which these guards exist to check).
 VERIFY_FILES=""
 VERIFY_SENTINEL=""
+HAS_VERIFY_SENTINEL=0
 AGY_MODEL=""
 AGY_EFFORT=""
+SCOPE_CHECK=0
+ALLOWED_PATHS=""
+EXPECTED_PATHS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --verify-file)
@@ -65,7 +83,12 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --verify-sentinel)
       [ -n "${2:-}" ] || { echo "--verify-sentinel needs a string" >&2; exit 2; }
+      if [ "$HAS_VERIFY_SENTINEL" -eq 1 ]; then
+        echo "run_agy: duplicate --verify-sentinel is not allowed" >&2
+        exit 2
+      fi
       VERIFY_SENTINEL="$2"
+      HAS_VERIFY_SENTINEL=1
       shift 2 ;;
     --model)
       # Refuse a flag-shaped value: `--model --verify-file x` would
@@ -80,6 +103,23 @@ while [ $# -gt 0 ]; do
         ""|-*) echo "--effort needs a level (see 'agy --help')" >&2; exit 2 ;;
       esac
       AGY_EFFORT="$2"
+      shift 2 ;;
+    --scope-check)
+      SCOPE_CHECK=1
+      shift ;;
+    --allowed)
+      case "${2:-}" in
+        ""|-*) echo "--allowed needs a path" >&2; exit 2 ;;
+      esac
+      ALLOWED_PATHS="${ALLOWED_PATHS}${2}
+"
+      shift 2 ;;
+    --expected)
+      case "${2:-}" in
+        ""|-*) echo "--expected needs a path" >&2; exit 2 ;;
+      esac
+      EXPECTED_PATHS="${EXPECTED_PATHS}${2}
+"
       shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -99,6 +139,10 @@ if ! [ "$SECS" -gt 30 ] 2>/dev/null; then
   echo "timeout-sec must be an integer > 30 (margin needed for --print-timeout)" >&2
   exit 2
 fi
+
+BRIEF=$(norm_path "$BRIEF")
+WS=$(norm_path "$WS")
+
 # AGY_BIN override exists for the test suite (a stub binary); production
 # callers omit it and get the real `agy` from PATH. Test-only escape
 # hatch — not meant for environments that accept untrusted env input
@@ -110,6 +154,52 @@ if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
   exit 2
 fi
 
+RESEARCH_HUB_BIN="${RESEARCH_HUB_BIN:-research-hub}"
+if [ "$SCOPE_CHECK" -eq 1 ]; then
+  if [ -z "$ALLOWED_PATHS" ]; then
+    echo "run_agy: --scope-check requires at least one --allowed <path>" >&2
+    exit 2
+  fi
+  if ! command -v "$RESEARCH_HUB_BIN" >/dev/null 2>&1; then
+    echo "run_agy: '$RESEARCH_HUB_BIN' not found on PATH (--scope-check requires research-hub)" >&2
+    exit 2
+  fi
+fi
+
+TIMEOUT_BIN=""
+PYTHON_BIN=""
+if command -v timeout >/dev/null 2>&1; then
+  TIMEOUT_BIN="timeout"
+elif command -v gtimeout >/dev/null 2>&1; then
+  TIMEOUT_BIN="gtimeout"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="python3"
+elif command -v python >/dev/null 2>&1; then
+  PYTHON_BIN="python"
+else
+  echo "run_agy: no timeout utility found (tried timeout, gtimeout, python3, python)" >&2
+  exit 2
+fi
+
+run_with_timeout() {
+  _secs="$1"
+  shift
+  if [ -n "$TIMEOUT_BIN" ]; then
+    "$TIMEOUT_BIN" "$_secs" "$@" </dev/null
+  else
+    "$PYTHON_BIN" -c '
+import subprocess, sys
+secs = int(sys.argv[1])
+try:
+    p = subprocess.run(sys.argv[2:], stdin=subprocess.DEVNULL, timeout=secs)
+    rc = p.returncode
+    sys.exit(128 - rc if rc < 0 else rc)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+' "$_secs" "$@" </dev/null
+  fi
+}
+
 LOG="${BRIEF%.md}_log.txt"
 PRINT_TIMEOUT="$((SECS - 30))s"
 
@@ -117,6 +207,29 @@ PRINT_TIMEOUT="$((SECS - 30))s"
 # command's (head's, ~always 0) — route agy's real status through a
 # temp file instead (the run_codex.sh port initially regressed this).
 STATUS_FILE="${LOG}.status.$$"
+SCOPE_TMPDIR=""
+cleanup() {
+  [ -n "${STATUS_FILE:-}" ] && rm -f "$STATUS_FILE"
+  [ -n "${SCOPE_TMPDIR:-}" ] && rm -rf "$SCOPE_TMPDIR"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+
+BEFORE_SNAP=""
+BASELINE_COMMIT=""
+if [ "$SCOPE_CHECK" -eq 1 ]; then
+  SCOPE_TMPDIR="$(mktemp -d)"
+  BEFORE_SNAP="$(norm_path "$SCOPE_TMPDIR/before_snapshot.json")"
+  if ! "$RESEARCH_HUB_BIN" context check-scope --vault "$WS" --write-snapshot "$BEFORE_SNAP" >/dev/null; then
+    echo "run_agy: failed to write pre-run scope snapshot" >&2
+    exit 2
+  fi
+  if command -v git >/dev/null 2>&1; then
+    BASELINE_COMMIT="$(git -C "$WS" rev-parse --verify HEAD 2>/dev/null || true)"
+  fi
+fi
+
 # Flags are fully parsed, so the positional list is free to carry the
 # independent override pairs (POSIX sh has no arrays).
 set --
@@ -126,7 +239,7 @@ set --
 MODEL_LABEL="${AGY_MODEL:-default}"
 EFFORT_LABEL="${AGY_EFFORT:-default}"
 {
-  timeout "$SECS" "$AGY_BIN" --print \
+  run_with_timeout "$SECS" "$AGY_BIN" --print \
     "Read $BRIEF in this workspace and execute it verbatim. Follow its scope
 confirmation, acceptance checks, and result-file instructions exactly.
 Do not run any git commands. Reply with the one-line status the brief
@@ -137,7 +250,7 @@ requests." \
     --print-timeout "$PRINT_TIMEOUT" \
     ${1+"$@"}
   echo $? > "$STATUS_FILE"
-} 2>&1 | {
+} </dev/null 2>&1 | {
   # Keep the pipe open after the 10 MiB cap. Closing it with head alone
   # sends SIGPIPE to a verbose delegate before it writes its result or
   # records its real status. Drain excess bytes without growing the log.
@@ -186,12 +299,16 @@ if [ -n "$VERIFY_FILES" ]; then
   set -f
   for VF in $VERIFY_FILES; do
     IFS=$OLDIFS
-    if [ ! -s "$VF" ]; then
-      echo "run_agy: VERIFY FAILED (exit 3) — agy exited 0 but expected output is missing or empty: $VF (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
+    case "$VF" in
+      /*|[A-Za-z]:*) VF_PATH="$VF" ;;
+      *) VF_PATH="${WS%/}/$VF" ;;
+    esac
+    if [ ! -s "$VF_PATH" ]; then
+      echo "run_agy: VERIFY FAILED (exit 3) — agy exited 0 but expected output is missing or empty: $VF_PATH (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
       exit 3
     fi
-    if [ -n "$VERIFY_SENTINEL" ] && ! grep -qF "$VERIFY_SENTINEL" "$VF"; then
-      echo "run_agy: VERIFY FAILED (exit 3) — sentinel '$VERIFY_SENTINEL' not found in: $VF (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
+    if [ -n "$VERIFY_SENTINEL" ] && ! grep -qF "$VERIFY_SENTINEL" "$VF_PATH"; then
+      echo "run_agy: VERIFY FAILED (exit 3) — sentinel '$VERIFY_SENTINEL' not found in: $VF_PATH (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
       exit 3
     fi
     IFS='
@@ -199,6 +316,34 @@ if [ -n "$VERIFY_FILES" ]; then
   done
   set +f
   IFS=$OLDIFS
+fi
+
+if [ "$SCOPE_CHECK" -eq 1 ]; then
+  set -- context check-scope --vault "$WS" --before-snapshot "$BEFORE_SNAP"
+  if [ -n "$BASELINE_COMMIT" ]; then
+    set -- "$@" --baseline-commit "$BASELINE_COMMIT"
+  fi
+  OLDIFS=$IFS
+  IFS='
+'
+  set -f
+  set -- "$@" --allowed
+  for _p in $ALLOWED_PATHS; do
+    set -- "$@" "$_p"
+  done
+  if [ -n "$EXPECTED_PATHS" ]; then
+    set -- "$@" --expected
+    for _p in $EXPECTED_PATHS; do
+      set -- "$@" "$_p"
+    done
+  fi
+  set +f
+  IFS=$OLDIFS
+  set -- "$@" --no-compile
+  if ! "$RESEARCH_HUB_BIN" "$@"; then
+    echo "run_agy: SCOPE CHECK FAILED (exit 3) — workspace changes violated allowed/expected scope (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
+    exit 3
+  fi
 fi
 
 echo "run_agy: exit=$RC model=$MODEL_LABEL effort=$EFFORT_LABEL log=$LOG (review the diff + run acceptance checks yourself before staging)"
