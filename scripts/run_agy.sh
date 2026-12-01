@@ -188,14 +188,103 @@ run_with_timeout() {
     "$TIMEOUT_BIN" "$_secs" "$@" </dev/null
   else
     "$PYTHON_BIN" -c '
-import subprocess, sys
+import os, signal, subprocess, sys, threading, time
+
 secs = int(sys.argv[1])
+cmd = sys.argv[2:]
+deadline = time.monotonic() + secs
+
+kwargs = {
+    "stdin": subprocess.DEVNULL,
+    "stdout": subprocess.PIPE,
+    "stderr": subprocess.STDOUT,
+    "bufsize": 0,
+}
+if os.name == "posix":
+    kwargs["start_new_session"] = True
+elif os.name == "nt":
+    kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+
+p = subprocess.Popen(cmd, **kwargs)
+
+def kill_tree():
+    if os.name == "posix":
+        try:
+            os.killpg(p.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            p.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill.exe", "/T", "/F", "/PID", str(p.pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except Exception:
+            pass
+        try:
+            p.kill()
+        except Exception:
+            pass
+    else:
+        try:
+            p.kill()
+        except Exception:
+            pass
+
+def pump():
+    out = sys.stdout.buffer
+    try:
+        while True:
+            chunk = p.stdout.read(8192)
+            if not chunk:
+                break
+            out.write(chunk)
+            out.flush()
+    except Exception:
+        pass
+
+t = threading.Thread(target=pump, daemon=True)
+t.start()
+
+rem = max(0.0, deadline - time.monotonic())
 try:
-    p = subprocess.run(sys.argv[2:], stdin=subprocess.DEVNULL, timeout=secs)
-    rc = p.returncode
-    sys.exit(128 - rc if rc < 0 else rc)
+    rc = p.wait(timeout=rem)
 except subprocess.TimeoutExpired:
+    kill_tree()
+    try:
+        p.stdout.close()
+    except Exception:
+        pass
+    t.join(timeout=1.0)
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        pass
     sys.exit(124)
+
+rem = max(0.0, deadline - time.monotonic())
+t.join(timeout=rem)
+if t.is_alive():
+    kill_tree()
+    try:
+        p.stdout.close()
+    except Exception:
+        pass
+    t.join(timeout=1.0)
+    sys.exit(124)
+
+sys.exit(128 - rc if rc < 0 else rc)
 ' "$_secs" "$@" </dev/null
   fi
 }

@@ -238,11 +238,24 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
 namespace AntigravityDelegate {
     public static class ProcessRunner {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string lpName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
         private static readonly char[] NeedsQuotes = new[] {
             ' ', '\t', '\n', '\v', '"', ';', '&', '|', '<', '>', '(', ')', '^'
         };
@@ -287,105 +300,150 @@ namespace AntigravityDelegate {
             }
         }
 
-        public static int RunCapped(string fileName, string[] args, string logPath, int timeoutSeconds, long maxBytes) {
+        public static int RunCapped(string fileName, string[] args, string logPath, int timeoutSeconds, long maxBytes, bool wrapCmd) {
             var quoted = new List<string>(args.Length);
             foreach (string a in args) {
                 quoted.Add(QuoteArg(a));
             }
             var psi = new ProcessStartInfo();
-            psi.FileName = fileName;
-            psi.Arguments = string.Join(" ", quoted.ToArray());
+            if (wrapCmd) {
+                string innerCmd = QuoteArg(fileName);
+                if (quoted.Count > 0) {
+                    innerCmd += " " + string.Join(" ", quoted.ToArray());
+                }
+                psi.FileName = "cmd.exe";
+                psi.Arguments = "/d /c \"" + innerCmd + "\"";
+            } else {
+                psi.FileName = fileName;
+                psi.Arguments = string.Join(" ", quoted.ToArray());
+            }
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardInput = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
 
-            using (var logStream = new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.Read))
-            using (var proc = new Process()) {
-                proc.StartInfo = psi;
-                Encoding savedInputEncoding = null;
-                try {
-                    savedInputEncoding = Console.InputEncoding;
-                    Console.InputEncoding = new UTF8Encoding(false);
-                } catch {
-                }
-                try {
-                    proc.Start();
-                } finally {
-                    if (savedInputEncoding != null) {
+            IntPtr hJob = IntPtr.Zero;
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT) {
+                hJob = CreateJobObject(IntPtr.Zero, null);
+            }
+            try {
+                using (var logStream = new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                using (var proc = new Process()) {
+                    proc.StartInfo = psi;
+                    Encoding savedInputEncoding = null;
+                    try {
+                        savedInputEncoding = Console.InputEncoding;
+                        Console.InputEncoding = new UTF8Encoding(false);
+                    } catch {
+                    }
+                    try {
+                        proc.Start();
+                    } finally {
+                        if (savedInputEncoding != null) {
+                            try {
+                                Console.InputEncoding = savedInputEncoding;
+                            } catch {
+                            }
+                        }
+                    }
+                    if (hJob != IntPtr.Zero) {
                         try {
-                            Console.InputEncoding = savedInputEncoding;
+                            AssignProcessToJobObject(hJob, proc.Handle);
                         } catch {
                         }
                     }
-                }
-                try {
-                    proc.StandardInput.Close();
-                } catch {
-                }
-
-                long remaining = maxBytes;
-                object writeLock = new object();
-
-                ThreadStart pumpOut = delegate {
-                    byte[] buf = new byte[8192];
-                    Stream s = proc.StandardOutput.BaseStream;
-                    int n;
                     try {
-                        while ((n = s.Read(buf, 0, buf.Length)) > 0) {
-                            lock (writeLock) {
-                                if (remaining > 0) {
-                                    int toWrite = (int)Math.Min(remaining, (long)n);
-                                    logStream.Write(buf, 0, toWrite);
-                                    remaining -= toWrite;
-                                }
-                            }
-                        }
+                        proc.StandardInput.Close();
                     } catch {
                     }
-                };
 
-                ThreadStart pumpErr = delegate {
-                    byte[] buf = new byte[8192];
-                    Stream s = proc.StandardError.BaseStream;
-                    int n;
-                    try {
-                        while ((n = s.Read(buf, 0, buf.Length)) > 0) {
-                            lock (writeLock) {
-                                if (remaining > 0) {
-                                    int toWrite = (int)Math.Min(remaining, (long)n);
-                                    logStream.Write(buf, 0, toWrite);
-                                    remaining -= toWrite;
+                    long remaining = maxBytes;
+                    object writeLock = new object();
+
+                    ThreadStart pumpOut = delegate {
+                        byte[] buf = new byte[8192];
+                        Stream s = proc.StandardOutput.BaseStream;
+                        int n;
+                        try {
+                            while ((n = s.Read(buf, 0, buf.Length)) > 0) {
+                                lock (writeLock) {
+                                    if (remaining > 0) {
+                                        int toWrite = (int)Math.Min(remaining, (long)n);
+                                        logStream.Write(buf, 0, toWrite);
+                                        remaining -= toWrite;
+                                    }
                                 }
                             }
+                        } catch {
                         }
-                    } catch {
+                    };
+
+                    ThreadStart pumpErr = delegate {
+                        byte[] buf = new byte[8192];
+                        Stream s = proc.StandardError.BaseStream;
+                        int n;
+                        try {
+                            while ((n = s.Read(buf, 0, buf.Length)) > 0) {
+                                lock (writeLock) {
+                                    if (remaining > 0) {
+                                        int toWrite = (int)Math.Min(remaining, (long)n);
+                                        logStream.Write(buf, 0, toWrite);
+                                        remaining -= toWrite;
+                                    }
+                                }
+                            }
+                        } catch {
+                        }
+                    };
+
+                    var tOut = new Thread(pumpOut);
+                    var tErr = new Thread(pumpErr);
+                    tOut.IsBackground = true;
+                    tErr.IsBackground = true;
+                    tOut.Start();
+                    tErr.Start();
+
+                    var sw = Stopwatch.StartNew();
+                    long timeoutMs = (long)timeoutSeconds * 1000L;
+                    int remWait = (int)Math.Max(0L, timeoutMs - sw.ElapsedMilliseconds);
+                    bool exited = proc.WaitForExit(remWait);
+                    if (!exited) {
+                        if (hJob != IntPtr.Zero) {
+                            try { TerminateJobObject(hJob, 124); } catch { }
+                        }
+                        KillProcessTree(proc.Id);
+                        try { proc.Kill(); } catch { }
+                        tOut.Join(2000);
+                        tErr.Join(2000);
+                        logStream.Flush();
+                        return 124;
                     }
-                };
 
-                var tOut = new Thread(pumpOut);
-                var tErr = new Thread(pumpErr);
-                tOut.IsBackground = true;
-                tErr.IsBackground = true;
-                tOut.Start();
-                tErr.Start();
+                    proc.WaitForExit();
+                    int remOut = (int)Math.Max(0L, timeoutMs - sw.ElapsedMilliseconds);
+                    bool outDone = tOut.Join(remOut);
+                    int remErr = (int)Math.Max(0L, timeoutMs - sw.ElapsedMilliseconds);
+                    bool errDone = tErr.Join(remErr);
+                    if (!outDone || !errDone) {
+                        if (hJob != IntPtr.Zero) {
+                            try { TerminateJobObject(hJob, 124); } catch { }
+                        }
+                        KillProcessTree(proc.Id);
+                        try { proc.Kill(); } catch { }
+                        tOut.Join(2000);
+                        tErr.Join(2000);
+                        logStream.Flush();
+                        return 124;
+                    }
 
-                bool exited = proc.WaitForExit(timeoutSeconds * 1000);
-                if (!exited) {
-                    KillProcessTree(proc.Id);
-                    try { proc.Kill(); } catch { }
-                    tOut.Join(2000);
-                    tErr.Join(2000);
                     logStream.Flush();
-                    return 124;
+                    return proc.ExitCode;
                 }
-
-                proc.WaitForExit();
-                tOut.Join();
-                tErr.Join();
-                logStream.Flush();
-                return proc.ExitCode;
+            } finally {
+                if (hJob != IntPtr.Zero) {
+                    try { CloseHandle(hJob); } catch { }
+                }
             }
         }
     }
@@ -444,16 +502,16 @@ try {
 
     $TargetExe = $AgyCmd.Source
     $LaunchArgs = $AgyArgs.ToArray()
+    $WrapCmd = $false
     if ($TargetExe -match '\.ps1$') {
         $PsExe = (Get-Process -Id $PID).Path
         $LaunchArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $TargetExe) + $LaunchArgs
         $TargetExe = $PsExe
     } elseif ($TargetExe -match '\.(cmd|bat)$') {
-        $LaunchArgs = @("/d", "/c", $TargetExe) + $LaunchArgs
-        $TargetExe = "cmd.exe"
+        $WrapCmd = $true
     }
 
-    $RC = [AntigravityDelegate.ProcessRunner]::RunCapped($TargetExe, $LaunchArgs, $LogPath, $Secs, 10485760)
+    $RC = [AntigravityDelegate.ProcessRunner]::RunCapped($TargetExe, $LaunchArgs, $LogPath, $Secs, 10485760, $WrapCmd)
 
     $LogText = ""
     if (Test-Path -LiteralPath $LogPath -PathType Leaf) {

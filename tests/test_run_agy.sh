@@ -49,6 +49,11 @@ case "${STUB_MODE:-ok}" in
   auth_fail)   echo "Error: IneligibleTierError - credential rejected" >&2; exit 1 ;;
   generic_fail) echo "Error: something unrelated broke" >&2; exit 1 ;;
   capture_stdin) cat > "$STUB_STDIN"; echo "DONE"; exit 0 ;;
+  spawn_orphan_sleep)
+    sleep 90 &
+    echo "$!" > "$STUB_ORPHAN_PID"
+    echo "LEADER_EXITED"
+    exit 0 ;;
 esac
 EOF
 chmod +x "$STUB"
@@ -316,6 +321,40 @@ case "$(uname -s 2>/dev/null || true)" in
     fi
     ;;
 esac
+
+# T47: Python timeout fallback kills process group & orphan descendant holding stdout
+PY_CHECK=""
+if command -v python3 >/dev/null 2>&1; then PY_CHECK="python3"
+elif command -v python >/dev/null 2>&1; then PY_CHECK="python"; fi
+if [ -n "$PY_CHECK" ] && "$PY_CHECK" -c "import os, sys; sys.exit(0 if os.name == 'posix' else 1)" 2>/dev/null; then
+  NO_TIMEOUT_BIN="$TMP/no_timeout_bin"
+  mkdir -p "$NO_TIMEOUT_BIN"
+  for _c in sh cat head tail grep rm mkdir mktemp uname awk wc dd chmod printf cygpath git python3 python kill sleep; do
+    _src="$(command -v "$_c" 2>/dev/null || true)"
+    if [ -n "$_src" ]; then
+      printf '#!/bin/sh\nexec "%s" "$@"\n' "$_src" > "$NO_TIMEOUT_BIN/$_c"
+      chmod +x "$NO_TIMEOUT_BIN/$_c"
+    fi
+  done
+  ORPHAN_PID_FILE="$TMP/orphan_sleep.pid"
+  export STUB_ORPHAN_PID="$ORPHAN_PID_FILE"
+  rm -f "$ORPHAN_PID_FILE"
+  PATH="$NO_TIMEOUT_BIN" STUB_MODE=spawn_orphan_sleep sh "$WRAPPER" "$BRIEF" "$WS" 31 >/dev/null 2>&1
+  t T47_python_fallback_orphan_timeout 124 $?
+  ORPHAN_PID="$(cat "$ORPHAN_PID_FILE" 2>/dev/null || true)"
+  _waited=0
+  while [ -n "$ORPHAN_PID" ] && kill -0 "$ORPHAN_PID" 2>/dev/null && [ "$_waited" -lt 10 ]; do
+    sleep 0.2
+    _waited=$((_waited + 1))
+  done
+  if [ -n "$ORPHAN_PID" ] && ! kill -0 "$ORPHAN_PID" 2>/dev/null; then
+    echo "PASS T47b_orphan_descendant_killed (exit 0)"
+  else
+    echo "FAIL T47b_orphan_descendant_killed — pid '$ORPHAN_PID' still alive"
+    [ -n "$ORPHAN_PID" ] && kill -9 "$ORPHAN_PID" 2>/dev/null || true
+    FAILS=$((FAILS+1))
+  fi
+fi
 
 echo "failures: $FAILS"
 exit "$FAILS"

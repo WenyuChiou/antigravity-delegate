@@ -98,6 +98,12 @@ elif mode == "sleep_tree":
     Path(child_pid_path).write_text(str(child.pid), encoding="ascii")
     time.sleep(120)
     sys.exit(0)
+elif mode == "orphan_stdout_hold":
+    # Spawn a descendant that inherits stdout/stderr and sleeps 120s,
+    # then exit 0 immediately from the parent wrapper.
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    Path(child_pid_path).write_text(str(child.pid), encoding="ascii")
+    sys.exit(0)
 else:
     sys.exit(99)
 ''',
@@ -512,6 +518,53 @@ def test_ps1_timeout_kills_process_tree(harness: dict):
     assert res.returncode == 124, res.stderr + res.stdout
     child_pid = int(harness["child_pid"].read_text(encoding="ascii").strip())
     # Give Windows a brief moment to reap terminated child handle
+    time.sleep(0.5)
+    probe = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {child_pid}", "/NH"],
+        capture_output=True,
+        text=True,
+    )
+    assert str(child_pid) not in probe.stdout
+
+
+@pytest.mark.parametrize("wrapper", WRAPPERS, ids=["scripts", "skill"])
+def test_ps1_cmd_in_dir_with_spaces(wrapper: Path, harness: dict):
+    spaced_dir = harness["tmp"] / "dir with spaces"
+    spaced_dir.mkdir(exist_ok=True)
+    agy_py = harness["tmp"] / "agy_stub.py"
+    spaced_cmd = spaced_dir / "agy with spaces.cmd"
+    spaced_cmd.write_text(
+        f'@echo off\r\n"{sys.executable}" "{agy_py}" %*\r\n',
+        encoding="ascii",
+    )
+    res = _run_ps1(
+        wrapper,
+        [
+            str(harness["brief"]),
+            str(harness["ws"]),
+            "60",
+            "--verify-file",
+            str(harness["out"]),
+            "--verify-sentinel",
+            "SENTINEL-OK",
+            "--effort",
+            "high; literal value",
+        ],
+        harness,
+        env_extra={"AGY_BIN": str(spaced_cmd), "STUB_MODE": "ok_write"},
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_ps1_orphan_descendant_holding_stdout_times_out(harness: dict):
+    res = _run_ps1(
+        WRAPPERS[0],
+        [str(harness["brief"]), str(harness["ws"]), "31"],
+        harness,
+        env_extra={"STUB_MODE": "orphan_stdout_hold"},
+    )
+    assert res.returncode == 124, res.stderr + res.stdout
+    child_pid = int(harness["child_pid"].read_text(encoding="ascii").strip())
     time.sleep(0.5)
     probe = subprocess.run(
         ["tasklist", "/FI", f"PID eq {child_pid}", "/NH"],
