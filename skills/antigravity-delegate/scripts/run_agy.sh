@@ -261,8 +261,11 @@ def terminate_and_exit(code):
         p.stdout.close()
     except Exception:
         pass
-    if t is not None:
-        t.join(timeout=1.0)
+    if t is not None and t.is_alive():
+        try:
+            t.join(timeout=1.0)
+        except RuntimeError:
+            pass
     try:
         p.wait(timeout=1.0)
     except Exception:
