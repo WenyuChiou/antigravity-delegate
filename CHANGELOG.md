@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.5] - 2026-12-02
+
+- Forward external `SIGINT`/`SIGTERM` in `scripts/run_agy.sh`'s Python timeout fallback (and mirrored `skills/antigravity-delegate/scripts/run_agy.sh`) to `kill_tree()`, close `p.stdout`, reap briefly, and exit `128 + signum` cleanly without leaving the `start_new_session=True` child process group orphaned.
+- Add POSIX regression test `T48` in `tests/test_run_agy.sh` verifying external `SIGTERM` to the Python timeout supervisor terminates the grandchild and exits `143`.
+
 ## [0.1.4] - 2026-12-01
 
 - Harden `scripts/run_agy.sh` (and mirrored `skills/antigravity-delegate/scripts/run_agy.sh`):

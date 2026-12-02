@@ -242,6 +242,43 @@ def kill_tree():
         except Exception:
             pass
 
+t = None
+_terminating = False
+
+def terminate_and_exit(code):
+    global _terminating
+    if _terminating:
+        return
+    _terminating = True
+    for _s in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None)):
+        if _s is not None:
+            try:
+                signal.signal(_s, signal.SIG_IGN)
+            except (OSError, ValueError):
+                pass
+    kill_tree()
+    try:
+        p.stdout.close()
+    except Exception:
+        pass
+    if t is not None:
+        t.join(timeout=1.0)
+    try:
+        p.wait(timeout=1.0)
+    except Exception:
+        pass
+    sys.exit(code)
+
+def handle_signal(signum, _frame):
+    terminate_and_exit(128 + signum)
+
+for _sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None)):
+    if _sig is not None:
+        try:
+            signal.signal(_sig, handle_signal)
+        except (OSError, ValueError):
+            pass
+
 def pump():
     out = sys.stdout.buffer
     try:
@@ -261,28 +298,12 @@ rem = max(0.0, deadline - time.monotonic())
 try:
     rc = p.wait(timeout=rem)
 except subprocess.TimeoutExpired:
-    kill_tree()
-    try:
-        p.stdout.close()
-    except Exception:
-        pass
-    t.join(timeout=1.0)
-    try:
-        p.wait(timeout=1.0)
-    except Exception:
-        pass
-    sys.exit(124)
+    terminate_and_exit(124)
 
 rem = max(0.0, deadline - time.monotonic())
 t.join(timeout=rem)
 if t.is_alive():
-    kill_tree()
-    try:
-        p.stdout.close()
-    except Exception:
-        pass
-    t.join(timeout=1.0)
-    sys.exit(124)
+    terminate_and_exit(124)
 
 sys.exit(128 - rc if rc < 0 else rc)
 ' "$_secs" "$@" </dev/null

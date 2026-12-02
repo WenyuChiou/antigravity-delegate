@@ -54,6 +54,11 @@ case "${STUB_MODE:-ok}" in
     echo "$!" > "$STUB_ORPHAN_PID"
     echo "LEADER_EXITED"
     exit 0 ;;
+  spawn_child_wait)
+    sleep 30 &
+    echo "$!" > "$STUB_ORPHAN_PID"
+    wait
+    ;;
 esac
 EOF
 chmod +x "$STUB"
@@ -352,6 +357,48 @@ if [ -n "$PY_CHECK" ] && "$PY_CHECK" -c "import os, sys; sys.exit(0 if os.name =
   else
     echo "FAIL T47b_orphan_descendant_killed — pid '$ORPHAN_PID' still alive"
     [ -n "$ORPHAN_PID" ] && kill -9 "$ORPHAN_PID" 2>/dev/null || true
+    FAILS=$((FAILS+1))
+  fi
+
+  # T48: External SIGTERM to Python timeout supervisor kills child process group (no orphan)
+  T48_BIN="$TMP/t48_bin"
+  cp -R "$NO_TIMEOUT_BIN" "$T48_BIN"
+  for _py in python3 python; do
+    _src="$(command -v "$_py" 2>/dev/null || true)"
+    if [ -n "$_src" ]; then
+      printf '#!/bin/sh\n[ -n "${T48_PY_PID_FILE:-}" ] && printf "%%s\\n" "$$" > "$T48_PY_PID_FILE"\nexec "%s" "$@"\n' "$_src" > "$T48_BIN/$_py"
+      chmod +x "$T48_BIN/$_py"
+    fi
+  done
+  PY_PID_FILE="$TMP/t48_py.pid"
+  T48_ORPHAN_PID="$TMP/t48_orphan.pid"
+  rm -f "$PY_PID_FILE" "$T48_ORPHAN_PID"
+  PATH="$T48_BIN" T48_PY_PID_FILE="$PY_PID_FILE" STUB_ORPHAN_PID="$T48_ORPHAN_PID" STUB_MODE=spawn_child_wait sh "$WRAPPER" "$BRIEF" "$WS" 31 >/dev/null 2>&1 &
+  WRAPPER_PID=$!
+  _waited=0
+  while { [ ! -s "$PY_PID_FILE" ] || [ ! -s "$T48_ORPHAN_PID" ]; } && [ "$_waited" -lt 50 ]; do
+    sleep 0.1
+    _waited=$((_waited + 1))
+  done
+  sleep 0.2
+  PY_PID="$(cat "$PY_PID_FILE" 2>/dev/null || true)"
+  T48_CHILD_PID="$(cat "$T48_ORPHAN_PID" 2>/dev/null || true)"
+  if [ -n "$PY_PID" ]; then
+    kill -TERM "$PY_PID" 2>/dev/null || true
+  fi
+  wait "$WRAPPER_PID"
+  t T48_python_sigterm_exit 143 $?
+  _waited=0
+  while [ -n "$T48_CHILD_PID" ] && kill -0 "$T48_CHILD_PID" 2>/dev/null && [ "$_waited" -lt 20 ]; do
+    sleep 0.1
+    _waited=$((_waited + 1))
+  done
+  if [ -n "$T48_CHILD_PID" ] && ! kill -0 "$T48_CHILD_PID" 2>/dev/null; then
+    echo "PASS T48b_sigterm_grandchild_killed (exit 0)"
+  else
+    echo "FAIL T48b_sigterm_grandchild_killed — pid '$T48_CHILD_PID' still alive"
+    [ -n "$T48_CHILD_PID" ] && kill -9 "$T48_CHILD_PID" 2>/dev/null || true
+    [ -n "$PY_PID" ] && kill -9 "$PY_PID" 2>/dev/null || true
     FAILS=$((FAILS+1))
   fi
 fi
