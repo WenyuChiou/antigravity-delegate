@@ -3,7 +3,7 @@
 The initial audit below was checked 2026-10-02 against source `a9c60d4`
 and Claude manifest `0.1.0`; `--model` was rechecked 2026-10-17.
 The 2026-10-25 update targeted Claude plugin `0.1.3` with independent
-effort forwarding. The 2026-12-01 update targets Claude plugin `0.1.4` and
+effort forwarding. The 2026-12-01 update targets Claude plugin `0.1.4` (and `0.1.5` adds POSIX signal forwarding plus an unstarted-thread `t.join` guard) and
 hardens `run_agy.sh` (MSYS2 path normalization, duplicate `--verify-sentinel`
 rejection, workspace-relative `--verify-file` resolution, stdin closure, cleanup
 traps, portable timeout, and opt-in `--scope-check`), adds PowerShell wrapper
