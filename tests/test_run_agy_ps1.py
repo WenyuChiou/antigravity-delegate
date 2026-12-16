@@ -572,3 +572,86 @@ def test_ps1_orphan_descendant_holding_stdout_times_out(harness: dict):
         text=True,
     )
     assert str(child_pid) not in probe.stdout
+
+
+@pytest.mark.parametrize("wrapper", WRAPPERS, ids=["scripts", "skill"])
+def test_ps1_verify_file_freshness_rejects_stale_and_allows_rewrite(wrapper: Path, harness: dict):
+    # Pre-existing file already containing SENTINEL-OK + STUB_MODE=ok -> exit 3 + stale stderr
+    harness["out"].write_text("result body SENTINEL-OK\n", encoding="utf-8")
+    res_stale = _run_ps1(
+        wrapper,
+        [
+            str(harness["brief"]),
+            str(harness["ws"]),
+            "60",
+            "--verify-file",
+            str(harness["out"]),
+            "--verify-sentinel",
+            "SENTINEL-OK",
+        ],
+        harness,
+        env_extra={"STUB_MODE": "ok"},
+    )
+    assert res_stale.returncode == 3
+    assert "stale pre-existing file" in res_stale.stderr
+
+    # Pre-existing file + STUB_MODE=ok_write (new content within same second) -> exit 0
+    harness["out"].write_text("prior run SENTINEL-OK\n", encoding="utf-8")
+    res_fresh_diff = _run_ps1(
+        wrapper,
+        [
+            str(harness["brief"]),
+            str(harness["ws"]),
+            "60",
+            "--verify-file",
+            str(harness["out"]),
+            "--verify-sentinel",
+            "SENTINEL-OK",
+        ],
+        harness,
+        env_extra={"STUB_MODE": "ok_write"},
+    )
+    assert res_fresh_diff.returncode == 0, res_fresh_diff.stderr + res_fresh_diff.stdout
+
+    # Pre-existing file + STUB_MODE=ok_write (identical bytes rewritten within same second) -> exit 0
+    harness["out"].write_text("result body SENTINEL-OK\n", encoding="utf-8")
+    res_fresh_same = _run_ps1(
+        wrapper,
+        [
+            str(harness["brief"]),
+            str(harness["ws"]),
+            "60",
+            "--verify-file",
+            str(harness["out"]),
+            "--verify-sentinel",
+            "SENTINEL-OK",
+        ],
+        harness,
+        env_extra={"STUB_MODE": "ok_write"},
+    )
+    assert res_fresh_same.returncode == 0, res_fresh_same.stderr + res_fresh_same.stdout
+
+    # Multi --verify-file: file 1 freshly written, file 2 pre-existing untouched stale -> exit 3
+    if harness["out"].exists():
+        harness["out"].unlink()
+    second_stale = harness["tmp"] / "second_stale.md"
+    second_stale.write_text("result body SENTINEL-OK\n", encoding="utf-8")
+    res_multi = _run_ps1(
+        wrapper,
+        [
+            str(harness["brief"]),
+            str(harness["ws"]),
+            "60",
+            "--verify-file",
+            str(harness["out"]),
+            "--verify-file",
+            str(second_stale),
+            "--verify-sentinel",
+            "SENTINEL-OK",
+        ],
+        harness,
+        env_extra={"STUB_MODE": "ok_write"},
+    )
+    assert res_multi.returncode == 3
+    assert "stale pre-existing file" in res_multi.stderr
+    assert "second_stale.md" in res_multi.stderr

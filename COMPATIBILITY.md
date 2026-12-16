@@ -8,7 +8,10 @@ hardens `run_agy.sh` (MSYS2 path normalization, duplicate `--verify-sentinel`
 rejection, workspace-relative `--verify-file` resolution, stdin closure, cleanup
 traps, portable timeout, and opt-in `--scope-check`), adds PowerShell wrapper
 `scripts/run_agy.ps1` (mirrored to `skills/antigravity-delegate/scripts/run_agy.ps1`),
-and adds CI across `ubuntu-latest` and `windows-latest`. The Google-native root
+and adds CI across `ubuntu-latest` and `windows-latest`. The 2026-12-16 update
+(`0.1.6`) snapshots pre-run `--verify-file` SHA-256 and high-resolution mtime in
+both wrappers so untouched pre-existing outputs fail closed with exit `3`
+(`stale pre-existing file`). The Google-native root
 marker remains capability-minimal and has no version field under the documented
 Google schema.
 

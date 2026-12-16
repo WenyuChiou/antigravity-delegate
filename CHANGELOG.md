@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.6] - 2026-12-16
+
+- Enforce `--verify-file` freshness in `scripts/run_agy.sh` and `scripts/run_agy.ps1` (plus their `skills/antigravity-delegate/scripts/` mirrors): snapshot each existing target's SHA-256 and high-resolution mtime before launching `agy`, and exit `3` (`stale pre-existing file`) if `agy` exits `0` without updating it.
+- Guard `mktemp -d` allocation (`exit 2` on failure) and dereference symlinks (`stat -L`) in `run_agy.sh`, and fail closed (`exit 2`) when a pre-existing `--verify-file` cannot be fingerprinted in either wrapper.
+- Add single- and multi-file freshness regression tests to `tests/test_run_agy.sh` and `tests/test_run_agy_ps1.py`.
+
 ## [0.1.5] - 2026-12-02
 
 - Forward external `SIGINT`/`SIGTERM` in `scripts/run_agy.sh`'s Python timeout fallback (and mirrored `skills/antigravity-delegate/scripts/run_agy.sh`) to `kill_tree()`, close `p.stdout`, reap briefly, and exit `128 + signum` cleanly without leaving the `start_new_session=True` child process group orphaned.
