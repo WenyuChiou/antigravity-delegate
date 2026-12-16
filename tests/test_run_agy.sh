@@ -403,5 +403,26 @@ if [ -n "$PY_CHECK" ] && "$PY_CHECK" -c "import os, sys; sys.exit(0 if os.name =
   fi
 fi
 
+# T49-T50: Defect 1.7 --verify-file freshness check against pre-existing stale outputs
+printf 'result body SENTINEL-OK\n' > "$OUT"
+STUB_MODE=ok sh "$WRAPPER" "$BRIEF" "$WS" 60 --verify-file "$OUT" --verify-sentinel "SENTINEL-OK" >/dev/null 2>"$TMP/stale_err.txt"
+t T49_verify_stale_preexisting_fails 3 $?
+grep -q 'stale pre-existing file' "$TMP/stale_err.txt"; t T49b_verify_stale_stderr 0 $?
+
+printf 'prior run SENTINEL-OK\n' > "$OUT"
+STUB_MODE=ok_write sh "$WRAPPER" "$BRIEF" "$WS" 60 --verify-file "$OUT" --verify-sentinel "SENTINEL-OK" >/dev/null 2>&1
+t T50_verify_preexisting_rewritten_passes 0 $?
+
+printf 'result body SENTINEL-OK\n' > "$OUT"
+STUB_MODE=ok_write sh "$WRAPPER" "$BRIEF" "$WS" 60 --verify-file "$OUT" --verify-sentinel "SENTINEL-OK" >/dev/null 2>&1
+t T50b_verify_preexisting_same_bytes_rewritten_passes 0 $?
+
+SECOND_STALE="$TMP/second_stale.md"
+rm -f "$OUT"
+printf 'result body SENTINEL-OK\n' > "$SECOND_STALE"
+STUB_MODE=ok_write sh "$WRAPPER" "$BRIEF" "$WS" 60 --verify-file "$OUT" --verify-file "$SECOND_STALE" --verify-sentinel "SENTINEL-OK" >/dev/null 2>"$TMP/multi_stale_err.txt"
+t T51_multi_verify_second_stale_fails 3 $?
+grep -q 'stale pre-existing file' "$TMP/multi_stale_err.txt"; t T51b_multi_verify_stale_stderr 0 $?
+
 echo "failures: $FAILS"
 exit "$FAILS"

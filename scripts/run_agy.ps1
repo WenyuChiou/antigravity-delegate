@@ -18,7 +18,7 @@
 #   0  success (and any verify/scope checks passed)
 #   2  usage/environment error (bad args, missing brief/workspace/agy/research-hub,
 #      duplicate --verify-sentinel, invalid --scope-check setup)
-#   3  verify/scope failed (agy exited 0, but --verify-file missing/empty,
+#   3  verify/scope failed (agy exited 0, but --verify-file missing/empty/stale,
 #      --verify-sentinel absent, or --scope-check failed)
 #   4  auth/quota failure (agy exited NONZERO and log matches credential/rate-limit patterns)
 #   124 timeout (child process tree terminated after TimeoutSec)
@@ -37,6 +37,27 @@ function Show-UsageAndExit {
 function Test-IsAbsolutePath([string]$PathValue) {
     if ([string]::IsNullOrEmpty($PathValue)) { return $false }
     return ($PathValue -match '^([A-Za-z]:[\\/]|/|\\\\)')
+}
+
+function Get-FileFingerprint([string]$FilePath) {
+    $fi = [System.IO.FileInfo]::new($FilePath)
+    $ticks = $fi.LastWriteTimeUtc.Ticks
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::Open($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $hashBytes = $sha.ComputeHash($stream)
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha.Dispose()
+    }
+    $hex = [System.BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant()
+    return [PSCustomObject]@{
+        Sha256 = $hex
+        Ticks  = [long]$ticks
+    }
 }
 
 function Add-ValueList([System.Collections.Generic.List[string]]$Target, $RawValue, [string]$FlagName, [bool]$RejectFlagShaped) {
@@ -480,6 +501,30 @@ try {
         }
     }
 
+    $PreVerifySnapshots = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($vf in $VerifyFiles) {
+        $vfPath = if (Test-IsAbsolutePath $vf) { $vf } else { Join-Path $Workspace $vf }
+        if ([System.IO.File]::Exists($vfPath)) {
+            try {
+                $fp = Get-FileFingerprint $vfPath
+            } catch {
+                Write-Stderr "run_agy: failed to fingerprint pre-existing --verify-file: $vfPath"
+                exit 2
+            }
+            $PreVerifySnapshots.Add([PSCustomObject]@{
+                Existed = $true
+                Sha256  = $fp.Sha256
+                Ticks   = $fp.Ticks
+            })
+        } else {
+            $PreVerifySnapshots.Add([PSCustomObject]@{
+                Existed = $false
+                Sha256  = ""
+                Ticks   = [long]0
+            })
+        }
+    }
+
     $PromptText = "Read $BriefPath in this workspace and execute it verbatim. Follow its scope confirmation, acceptance checks, and result-file instructions exactly. Do not run any git commands. Reply with the one-line status the brief requests."
     $AgyArgs = New-Object 'System.Collections.Generic.List[string]'
     $AgyArgs.Add("--print")
@@ -516,16 +561,12 @@ try {
     $LogText = ""
     if (Test-Path -LiteralPath $LogPath -PathType Leaf) {
         $LogText = [System.IO.File]::ReadAllText($LogPath, $Utf8NoBom)
-        if (-not [string]::IsNullOrEmpty($LogText)) {
-            $lines = $LogText -split "\r?\n"
-            if ($lines.Length -gt 0 -and $lines[$lines.Length - 1] -eq "") {
-                $lines = if ($lines.Length -gt 1) { $lines[0..($lines.Length - 2)] } else { @() }
-            }
-            if ($lines.Length -gt 0) {
-                $startIdx = [Math]::Max(0, $lines.Length - 3)
-                for ($li = $startIdx; $li -lt $lines.Length; $li++) {
-                    Write-Output $lines[$li]
-                }
+        $trimmedLog = $LogText -replace '(\r?\n)+$', ''
+        if (-not [string]::IsNullOrEmpty($trimmedLog)) {
+            [string[]]$lines = @($trimmedLog -split "\r?\n")
+            $startIdx = [Math]::Max(0, $lines.Length - 3)
+            for ($li = $startIdx; $li -lt $lines.Length; $li++) {
+                Write-Output $lines[$li]
             }
         }
     }
@@ -547,13 +588,27 @@ try {
         exit $RC
     }
 
-    foreach ($vf in $VerifyFiles) {
+    for ($vfi = 0; $vfi -lt $VerifyFiles.Count; $vfi++) {
+        $vf = $VerifyFiles[$vfi]
         $vfPath = if (Test-IsAbsolutePath $vf) { $vf } else { Join-Path $Workspace $vf }
         $vfExists = [System.IO.File]::Exists($vfPath)
         $vfLen = if ($vfExists) { ([System.IO.FileInfo]::new($vfPath)).Length } else { 0 }
         if (-not $vfExists -or $vfLen -eq 0) {
             Write-Stderr "run_agy: VERIFY FAILED (exit 3) -- agy exited 0 but expected output is missing or empty: $vfPath (model=$ModelLabel effort=$EffortLabel)"
             exit 3
+        }
+        $preSnap = $PreVerifySnapshots[$vfi]
+        if ($preSnap.Existed) {
+            $postFp = $null
+            try {
+                $postFp = Get-FileFingerprint $vfPath
+            } catch {
+                $postFp = $null
+            }
+            if ($null -eq $postFp -or ($postFp.Sha256 -eq $preSnap.Sha256 -and $postFp.Ticks -le $preSnap.Ticks)) {
+                Write-Stderr "run_agy: VERIFY FAILED (exit 3) -- expected output was not updated by this run (stale pre-existing file): $vfPath (model=$ModelLabel effort=$EffortLabel)"
+                exit 3
+            }
         }
         if ($HasVerifySentinel) {
             $vfContent = [System.IO.File]::ReadAllText($vfPath, $Utf8NoBom)

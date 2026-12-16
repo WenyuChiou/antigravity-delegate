@@ -18,8 +18,9 @@
 #       2 usage/environment error (bad args, missing brief/workspace/agy,
 #         duplicate --verify-sentinel, invalid --scope-check setup);
 #       3 verify/scope failed — agy exited 0 but a --verify-file output is
-#         missing/empty, lacks --verify-sentinel (F13 "liar mode"), or
-#         opt-in --scope-check detected out-of-scope edits / missing expected files;
+#         missing/empty, stale (unchanged from pre-run), lacks --verify-sentinel
+#         (F13 "liar mode"), or opt-in --scope-check detected out-of-scope edits
+#         / missing expected files;
 #       4 auth/quota failure — agy exited NONZERO and the log matches
 #         known credential/rate-limit signatures (re-auth: run `agy`
 #         interactively once; storage depends on installed agy version).
@@ -320,19 +321,135 @@ PRINT_TIMEOUT="$((SECS - 30))s"
 # command's (head's, ~always 0) — route agy's real status through a
 # temp file instead (the run_codex.sh port initially regressed this).
 STATUS_FILE="${LOG}.status.$$"
+VERIFY_TMPDIR=""
 SCOPE_TMPDIR=""
 cleanup() {
   [ -n "${STATUS_FILE:-}" ] && rm -f "$STATUS_FILE"
+  [ -n "${VERIFY_TMPDIR:-}" ] && rm -rf "$VERIFY_TMPDIR"
   [ -n "${SCOPE_TMPDIR:-}" ] && rm -rf "$SCOPE_TMPDIR"
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
+FP_PYTHON=""
+FP_PYTHON_CHECKED=0
+FP_PY_CODE='
+import hashlib, os, sys
+p = sys.argv[1]
+st = os.stat(p)
+sec, nsec = divmod(st.st_mtime_ns, 1000000000)
+h = hashlib.sha256()
+with open(p, "rb") as f:
+    while True:
+        b = f.read(65536)
+        if not b:
+            break
+        h.update(b)
+sys.stdout.buffer.write((h.hexdigest() + " " + str(sec) + " " + str(nsec) + "\n").encode("ascii"))
+'
+
+fingerprint_file() {
+  _fp_target="$1"
+  [ -r "$_fp_target" ] || return 1
+  if [ "$FP_PYTHON_CHECKED" -eq 0 ]; then
+    FP_PYTHON_CHECKED=1
+    if [ -n "${PYTHON_BIN:-}" ]; then
+      FP_PYTHON="$PYTHON_BIN"
+    else
+      for _cand in python3 python; do
+        if command -v "$_cand" >/dev/null 2>&1; then
+          FP_PYTHON="$_cand"
+          break
+        fi
+      done
+    fi
+  fi
+  if [ -n "$FP_PYTHON" ]; then
+    _fp_norm=$(norm_path "$_fp_target")
+    _fp_out=$("$FP_PYTHON" -c "$FP_PY_CODE" "$_fp_norm" 2>/dev/null) || _fp_out=""
+    case "$_fp_out" in
+      [0-9a-f]*\ -*[0-9]*\ [0-9]*|[0-9a-f]*\ [0-9]*\ [0-9]*)
+        printf '%s\n' "$_fp_out"
+        return 0
+        ;;
+    esac
+    if [ "$FP_PYTHON" = "python3" ] && command -v python >/dev/null 2>&1; then
+      FP_PYTHON="python"
+      _fp_out=$("$FP_PYTHON" -c "$FP_PY_CODE" "$_fp_norm" 2>/dev/null) || _fp_out=""
+      case "$_fp_out" in
+        [0-9a-f]*\ -*[0-9]*\ [0-9]*|[0-9a-f]*\ [0-9]*\ [0-9]*)
+          printf '%s\n' "$_fp_out"
+          return 0
+          ;;
+      esac
+    fi
+    FP_PYTHON=""
+  fi
+
+  _fp_sha=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    _fp_sha=$(sha256sum < "$_fp_target" 2>/dev/null | awk '{print $1}')
+  elif command -v shasum >/dev/null 2>&1; then
+    _fp_sha=$(shasum -a 256 < "$_fp_target" 2>/dev/null | awk '{print $1}')
+  elif command -v openssl >/dev/null 2>&1; then
+    _fp_sha=$(openssl dgst -sha256 < "$_fp_target" 2>/dev/null | awk '{print $NF}')
+  fi
+  [ -n "$_fp_sha" ] || return 1
+
+  _fp_raw_mtime=""
+  if command -v stat >/dev/null 2>&1; then
+    _fp_raw_mtime=$(stat -L --format='%.9Y' -- "$_fp_target" 2>/dev/null) || _fp_raw_mtime=""
+    case "$_fp_raw_mtime" in
+      -*[0-9]*|[0-9]*) : ;;
+      *) _fp_raw_mtime="" ;;
+    esac
+    if [ -z "$_fp_raw_mtime" ]; then
+      _fp_raw_mtime=$(stat -L -f '%Fm' -- "$_fp_target" 2>/dev/null) || _fp_raw_mtime=""
+      case "$_fp_raw_mtime" in
+        -*[0-9]*|[0-9]*) : ;;
+        *) _fp_raw_mtime="" ;;
+      esac
+    fi
+    if [ -z "$_fp_raw_mtime" ]; then
+      _fp_raw_mtime=$(stat -L -c '%Y' -- "$_fp_target" 2>/dev/null) || _fp_raw_mtime=""
+      case "$_fp_raw_mtime" in
+        -*[0-9]*|[0-9]*) : ;;
+        *) _fp_raw_mtime="" ;;
+      esac
+    fi
+    if [ -z "$_fp_raw_mtime" ]; then
+      _fp_raw_mtime=$(stat -L -f '%m' -- "$_fp_target" 2>/dev/null) || _fp_raw_mtime=""
+      case "$_fp_raw_mtime" in
+        -*[0-9]*|[0-9]*) : ;;
+        *) _fp_raw_mtime="" ;;
+      esac
+    fi
+  fi
+  [ -n "$_fp_raw_mtime" ] || return 1
+
+  _fp_sec_nsec=$(printf '%s\n' "$_fp_raw_mtime" | awk -F. '{
+    s = $1; f = (NF > 1 ? $2 : "");
+    gsub(/[^0-9-]/, "", s);
+    gsub(/[^0-9]/, "", f);
+    while (length(f) < 9) f = f "0";
+    f = substr(f, 1, 9);
+    sub(/^0+/, "", f);
+    if (f == "") f = "0";
+    printf "%s %s\n", s, f
+  }')
+  [ -n "$_fp_sec_nsec" ] || return 1
+  printf '%s %s\n' "$_fp_sha" "$_fp_sec_nsec"
+}
+
 BEFORE_SNAP=""
 BASELINE_COMMIT=""
 if [ "$SCOPE_CHECK" -eq 1 ]; then
-  SCOPE_TMPDIR="$(mktemp -d)"
+  SCOPE_TMPDIR="$(mktemp -d 2>/dev/null || true)"
+  if [ -z "$SCOPE_TMPDIR" ] || [ ! -d "$SCOPE_TMPDIR" ]; then
+    echo "run_agy: failed to create temporary directory for --scope-check" >&2
+    exit 2
+  fi
   BEFORE_SNAP="$(norm_path "$SCOPE_TMPDIR/before_snapshot.json")"
   if ! "$RESEARCH_HUB_BIN" context check-scope --vault "$WS" --write-snapshot "$BEFORE_SNAP" >/dev/null; then
     echo "run_agy: failed to write pre-run scope snapshot" >&2
@@ -341,6 +458,37 @@ if [ "$SCOPE_CHECK" -eq 1 ]; then
   if command -v git >/dev/null 2>&1; then
     BASELINE_COMMIT="$(git -C "$WS" rev-parse --verify HEAD 2>/dev/null || true)"
   fi
+fi
+
+if [ -n "$VERIFY_FILES" ]; then
+  VERIFY_TMPDIR="$(mktemp -d 2>/dev/null || true)"
+  if [ -z "$VERIFY_TMPDIR" ] || [ ! -d "$VERIFY_TMPDIR" ]; then
+    echo "run_agy: failed to create temporary directory for --verify-file" >&2
+    exit 2
+  fi
+  VF_IDX=0
+  OLDIFS=$IFS
+  IFS='
+'
+  set -f
+  for VF in $VERIFY_FILES; do
+    IFS=$OLDIFS
+    VF_IDX=$((VF_IDX + 1))
+    case "$VF" in
+      /*|[A-Za-z]:*) VF_PATH="$VF" ;;
+      *) VF_PATH="${WS%/}/$VF" ;;
+    esac
+    if [ -f "$VF_PATH" ]; then
+      if ! fingerprint_file "$VF_PATH" > "$VERIFY_TMPDIR/$VF_IDX.pre"; then
+        echo "run_agy: failed to fingerprint pre-existing --verify-file: $VF_PATH" >&2
+        exit 2
+      fi
+    fi
+    IFS='
+'
+  done
+  set +f
+  IFS=$OLDIFS
 fi
 
 # Flags are fully parsed, so the positional list is free to carry the
@@ -401,6 +549,7 @@ fi
 # result file in agent hands; this is the wrapper-side existence check
 # that design itself calls for.
 if [ -n "$VERIFY_FILES" ]; then
+  VF_IDX=0
   OLDIFS=$IFS
   IFS='
 '
@@ -412,6 +561,7 @@ if [ -n "$VERIFY_FILES" ]; then
   set -f
   for VF in $VERIFY_FILES; do
     IFS=$OLDIFS
+    VF_IDX=$((VF_IDX + 1))
     case "$VF" in
       /*|[A-Za-z]:*) VF_PATH="$VF" ;;
       *) VF_PATH="${WS%/}/$VF" ;;
@@ -419,6 +569,35 @@ if [ -n "$VERIFY_FILES" ]; then
     if [ ! -s "$VF_PATH" ]; then
       echo "run_agy: VERIFY FAILED (exit 3) — agy exited 0 but expected output is missing or empty: $VF_PATH (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
       exit 3
+    fi
+    if [ -n "${VERIFY_TMPDIR:-}" ] && [ -f "$VERIFY_TMPDIR/$VF_IDX.pre" ]; then
+      read -r _pre_sha _pre_sec _pre_nsec < "$VERIFY_TMPDIR/$VF_IDX.pre" || {
+        _pre_sha=""; _pre_sec=0; _pre_nsec=0
+      }
+      _post_fp=$(fingerprint_file "$VF_PATH") || _post_fp=""
+      _post_sha=""
+      _post_sec=""
+      _post_nsec=""
+      if [ -n "$_post_fp" ]; then
+        OLDIFS2=$IFS
+        IFS=' '
+        # shellcheck disable=SC2086
+        set -- $_post_fp
+        IFS=$OLDIFS2
+        _post_sha="${1:-}"
+        _post_sec="${2:-}"
+        _post_nsec="${3:-}"
+      fi
+      if [ -z "$_post_sha" ]; then
+        echo "run_agy: VERIFY FAILED (exit 3) — expected output was not updated by this run (stale pre-existing file): $VF_PATH (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
+        exit 3
+      fi
+      if [ "$_post_sha" = "$_pre_sha" ]; then
+        if [ "$_post_sec" -lt "$_pre_sec" ] || { [ "$_post_sec" -eq "$_pre_sec" ] && [ "$_post_nsec" -le "$_pre_nsec" ]; }; then
+          echo "run_agy: VERIFY FAILED (exit 3) — expected output was not updated by this run (stale pre-existing file): $VF_PATH (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2
+          exit 3
+        fi
+      fi
     fi
     if [ -n "$VERIFY_SENTINEL" ] && ! grep -qF "$VERIFY_SENTINEL" "$VF_PATH"; then
       echo "run_agy: VERIFY FAILED (exit 3) — sentinel '$VERIFY_SENTINEL' not found in: $VF_PATH (model=$MODEL_LABEL effort=$EFFORT_LABEL)" >&2

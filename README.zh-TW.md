@@ -4,7 +4,7 @@
 
 透過精簡任務書（brief file）將**有明確邊界、非誠實關鍵（non-honesty-critical）的機械性編碼子任務**委派給 **Google Antigravity CLI (`agy`)** 執行，同時把規劃、審查與最終驗收留在主控 agent 手上。
 
-屬於 [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) 生態（目前版本：`0.1.5`）。
+屬於 [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) 生態（目前版本：`0.1.6`）。
 
 ---
 
@@ -80,7 +80,7 @@ sh scripts/run_agy.sh /abs/path/task.md /abs/path/workspace 300 --model <id> --e
 ## 安全防護與離線測試
 
 - **強制逾時與程序清理：** 依 `TIMEOUT` 限制執行時間，逾時時徹底結束子程序樹（Unix `SIGKILL`／Windows Job Object），並將 log 上限控制於 10 MiB。
-- **產出合約驗證（`--verify-file` / `--verify-sentinel`）：** 若 `agy` 自稱成功卻未產出指定檔案或標記，回傳結束碼 `3`。
+- **產出合約驗證（`--verify-file` / `--verify-sentinel`）：** 若 `agy` 自稱成功，但指定產出缺漏、空白、沿用執行前舊檔未更新，或缺少指定標記，回傳結束碼 `3`。
 - **可選範圍檢查（`--scope-check`）：** 呼叫 `research-hub context check-scope` 確認改動沒有超出 `--allowed` / `--expected` 範圍。
 - **驗證／配額分類：** 若 CLI 失敗訊息符合登入過期或配額不足特徵，轉碼為 `4` 並提示重新登入（成功回傳不會被誤判覆寫）。
 
@@ -92,12 +92,12 @@ sh tests/test_run_agy.sh
 ```
 
 <details>
-<summary>驗證背景、結束碼與 2026-07 實測相容性紀錄（v0.1.5）</summary>
+<summary>驗證背景、結束碼與 2026-07 實測相容性紀錄（v0.1.6）</summary>
 
 - **歷史基準測試（`mc11` / `mc12`）：** 早期未強化前版本於 2026-07 通過預先註冊的 `k=5` 可靠度測試（`5/5 PASS`，含範圍內編輯、誘餌檔未碰觸與明確問題回報，零 git 操作），紀錄於 [`fable-method-harness`](https://github.com/WenyuChiou/fable-method-harness)。
 - **保留旗標原因：** 當時實測顯示 `--print` 若未搭配 `--mode accept-edits` 與 `--dangerously-skip-permissions`，會在非互動環境靜默結束而不寫檔，因此 wrapper 仍保留此明確模式並僅建議用於授權明確的工作目錄。
 - **結束碼判讀：** `agy` 本身也可能回傳 `2`/`3`/`4`，請以 stderr 輸出的 wrapper 前綴判斷是否為包裝器攔截。
-- `--model` / `--effort` 傳遞與 `0.1.4`–`0.1.5` 強化細節請見 [COMPATIBILITY.md](COMPATIBILITY.md)。
+- `--model` / `--effort` 傳遞與 `0.1.4`–`0.1.6` 強化細節請見 [COMPATIBILITY.md](COMPATIBILITY.md)。
 
 </details>
 
