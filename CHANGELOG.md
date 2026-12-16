@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.7] - 2026-12-16
+
+- Replace regex trailing-newline trimming (`-replace '(\r?\n)+$', ''`) in `scripts/run_agy.ps1` and `skills/antigravity-delegate/scripts/run_agy.ps1` with linear-time `.TrimEnd([char[]]@("`r", "`n"))` to avoid quadratic backtracking on logs with long blank-line runs.
+- Add regression test `test_ps1_log_tail_50k_blank_lines_fast` in `tests/test_run_agy_ps1.py` verifying logs with 50,000 blank lines complete cleanly without backtracking stalls.
+- Break the dense wrapper-summary paragraph in `SKILL.md` and `skills/antigravity-delegate/SKILL.md` into scannable bullet points while preserving all CLI flags, exit-code semantics, and compatibility notes.
+- Ignore `.pytest_cache/` in `.gitignore` alongside `__pycache__/`.
+
 ## [0.1.6] - 2026-12-16
 
 - Enforce `--verify-file` freshness in `scripts/run_agy.sh` and `scripts/run_agy.ps1` (plus their `skills/antigravity-delegate/scripts/` mirrors): snapshot each existing target's SHA-256 and high-resolution mtime before launching `agy`, and exit `3` (`stale pre-existing file`) if `agy` exits `0` without updating it.

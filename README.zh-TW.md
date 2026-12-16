@@ -4,7 +4,7 @@
 
 透過精簡任務書（brief file）將**有明確邊界、非誠實關鍵（non-honesty-critical）的機械性編碼子任務**委派給 **Google Antigravity CLI (`agy`)** 執行，同時把規劃、審查與最終驗收留在主控 agent 手上。
 
-屬於 [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) 生態（目前版本：`0.1.6`）。
+屬於 [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) 生態（目前版本：`0.1.7`）。
 
 ---
 
@@ -92,12 +92,12 @@ sh tests/test_run_agy.sh
 ```
 
 <details>
-<summary>驗證背景、結束碼與 2026-07 實測相容性紀錄（v0.1.6）</summary>
+<summary>驗證背景、結束碼與 2026-07 實測相容性紀錄（v0.1.7）</summary>
 
 - **歷史基準測試（`mc11` / `mc12`）：** 早期未強化前版本於 2026-07 通過預先註冊的 `k=5` 可靠度測試（`5/5 PASS`，含範圍內編輯、誘餌檔未碰觸與明確問題回報，零 git 操作），紀錄於 [`fable-method-harness`](https://github.com/WenyuChiou/fable-method-harness)。
 - **保留旗標原因：** 當時實測顯示 `--print` 若未搭配 `--mode accept-edits` 與 `--dangerously-skip-permissions`，會在非互動環境靜默結束而不寫檔，因此 wrapper 仍保留此明確模式並僅建議用於授權明確的工作目錄。
 - **結束碼判讀：** `agy` 本身也可能回傳 `2`/`3`/`4`，請以 stderr 輸出的 wrapper 前綴判斷是否為包裝器攔截。
-- `--model` / `--effort` 傳遞與 `0.1.4`–`0.1.6` 強化細節請見 [COMPATIBILITY.md](COMPATIBILITY.md)。
+- `--model` / `--effort` 傳遞與 `0.1.4`–`0.1.7` 強化細節請見 [COMPATIBILITY.md](COMPATIBILITY.md)。
 
 </details>
 

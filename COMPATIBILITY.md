@@ -11,7 +11,7 @@ traps, portable timeout, and opt-in `--scope-check`), adds PowerShell wrapper
 and adds CI across `ubuntu-latest` and `windows-latest`. The 2026-12-16 update
 (`0.1.6`) snapshots pre-run `--verify-file` SHA-256 and high-resolution mtime in
 both wrappers so untouched pre-existing outputs fail closed with exit `3`
-(`stale pre-existing file`). The Google-native root
+(`stale pre-existing file`), and `0.1.7` switches PowerShell log-tail trimming to linear-time `.TrimEnd(...)` to avoid regex backtracking on long blank-line runs. The Google-native root
 marker remains capability-minimal and has no version field under the documented
 Google schema.
 
