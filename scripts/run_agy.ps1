@@ -561,16 +561,12 @@ try {
     $LogText = ""
     if (Test-Path -LiteralPath $LogPath -PathType Leaf) {
         $LogText = [System.IO.File]::ReadAllText($LogPath, $Utf8NoBom)
-        if (-not [string]::IsNullOrEmpty($LogText)) {
-            $lines = $LogText -split "\r?\n"
-            if ($lines.Length -gt 0 -and $lines[$lines.Length - 1] -eq "") {
-                $lines = if ($lines.Length -gt 1) { $lines[0..($lines.Length - 2)] } else { @() }
-            }
-            if ($lines.Length -gt 0) {
-                $startIdx = [Math]::Max(0, $lines.Length - 3)
-                for ($li = $startIdx; $li -lt $lines.Length; $li++) {
-                    Write-Output $lines[$li]
-                }
+        $trimmedLog = $LogText -replace '(\r?\n)+$', ''
+        if (-not [string]::IsNullOrEmpty($trimmedLog)) {
+            [string[]]$lines = @($trimmedLog -split "\r?\n")
+            $startIdx = [Math]::Max(0, $lines.Length - 3)
+            for ($li = $startIdx; $li -lt $lines.Length; $li++) {
+                Write-Output $lines[$li]
             }
         }
     }

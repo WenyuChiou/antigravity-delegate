@@ -630,6 +630,7 @@ def test_ps1_verify_file_freshness_rejects_stale_and_allows_rewrite(wrapper: Pat
         env_extra={"STUB_MODE": "ok_write"},
     )
     assert res_fresh_same.returncode == 0, res_fresh_same.stderr + res_fresh_same.stdout
+    assert "DONE" in res_fresh_same.stdout.splitlines()
 
     # Multi --verify-file: file 1 freshly written, file 2 pre-existing untouched stale -> exit 3
     if harness["out"].exists():
