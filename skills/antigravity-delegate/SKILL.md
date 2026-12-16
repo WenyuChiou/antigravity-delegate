@@ -51,27 +51,35 @@ Four legacy facts behind the explicit wrapper flags:
    OAuth codes into delegated non-interactive tasks.
 
 Canonical invocation (or use `scripts/run_agy.sh` / `scripts/run_agy.ps1`
-— v0.1.6 — which wraps all of it and adds: agy pre-flight check; closed child
-stdin and cleanup traps; MSYS2 `/c/...` path normalization on Git Bash;
-portable timeout with `timeout` / `gtimeout` / Python fallback; `--verify-file
-<path>` (workspace-relative, literal globs, pre-run SHA-256 + mtime freshness
-check) / single `--verify-sentinel <string>` — exit 3 when agy claims success
-but the output is missing, empty, stale from pre-run, or lacks the sentinel
-(F13 "liar mode");
-opt-in `--scope-check` with `--allowed <path>` / `--expected <path>` via
-`research-hub context check-scope` — exit 2 on invalid setup, exit 3 on scope
-violation; auth/quota classification — exit 4 with a re-auth hint when a
-NONZERO agy exit matches credential/rate-limit signatures, never reclassifying a
-success; independent optional `--model <id>` and `--effort <level>` overrides.
-Hardened 2026-07-14 and updated 2026-12-16 (`0.1.6`); subsequent offline
-compatibility checks expanded the suite in `tests/test_run_agy.sh` and
-`tests/test_run_agy_ps1.py`, including a glob decoy, pre-existing stale output
-rejection, oversized log drain, model/effort pass-through, and scope
-verification; caveat: agy may
-natively exit 2/3/4 — disambiguate wrapper-injected codes by the stderr
-line, not the number alone. Note mc12's k=5 was measured on the
-pre-hardening wrapper — additions are additive and a post-hardening n=1
-mc11-fixture smoke passed with the verify flags exercised):
+— `v0.1.7` — which wraps the flags below with these safeguards):
+
+- **Pre-flight & process hygiene:** Verifies `agy` is available, closes child
+  stdin, installs cleanup traps, normalizes MSYS2 `/c/...` paths on Git Bash,
+  and enforces portable timeouts (`timeout` / `gtimeout` / Python fallback).
+- **Output verification (`exit 3` on F13 "liar mode"):** Repeatable
+  `--verify-file <path>` (workspace-relative, literal globs, pre-run SHA-256 +
+  mtime freshness check) and single `--verify-sentinel <string>` fail with
+  exit `3` when `agy` claims success (`0`) but an expected file is missing,
+  empty, stale from pre-run, or lacks the sentinel.
+- **Opt-in scope check (`--scope-check`):** Validates changes against
+  `--allowed <path>` / `--expected <path>` via
+  `research-hub context check-scope` — exits `2` on invalid setup and `3` on
+  scope violation.
+- **Auth/quota classification (`exit 4`):** Refines a nonzero `agy` exit to
+  `4` with a re-auth hint when logs match credential/rate-limit signatures
+  (never reclassifying a success).
+- **Per-call overrides:** Supports independent optional `--model <id>` and
+  `--effort <level>` pass-through flags.
+- **Exit-code & compatibility notes:** `agy` may natively exit `2`/`3`/`4` —
+  disambiguate wrapper-injected codes by the stderr line, not the number
+  alone. Hardened 2026-07-14 and updated 2026-12-16 (`0.1.7`); subsequent
+  offline compatibility checks expanded `tests/test_run_agy.sh` and
+  `tests/test_run_agy_ps1.py`, covering a glob decoy, pre-existing stale
+  output rejection, oversized log drain, 50,000-blank-line log tailing,
+  model/effort pass-through, and scope verification. Note `mc12`'s `k=5` was
+  measured on the pre-hardening wrapper — additions are additive, and a
+  post-hardening `n=1` `mc11`-fixture smoke passed with the verify flags
+  exercised.
 
 ```bash
 timeout 300 agy --print \

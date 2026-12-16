@@ -561,7 +561,7 @@ try {
     $LogText = ""
     if (Test-Path -LiteralPath $LogPath -PathType Leaf) {
         $LogText = [System.IO.File]::ReadAllText($LogPath, $Utf8NoBom)
-        $trimmedLog = $LogText -replace '(\r?\n)+$', ''
+        $trimmedLog = $LogText.TrimEnd([char[]]@("`r", "`n"))
         if (-not [string]::IsNullOrEmpty($trimmedLog)) {
             [string[]]$lines = @($trimmedLog -split "\r?\n")
             $startIdx = [Math]::Max(0, $lines.Length - 3)

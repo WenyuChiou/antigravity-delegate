@@ -104,6 +104,10 @@ elif mode == "orphan_stdout_hold":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     Path(child_pid_path).write_text(str(child.pid), encoding="ascii")
     sys.exit(0)
+elif mode == "many_blank_lines":
+    sys.stdout.write("HEAD\r\n" + ("\r\n" * 50000) + "DONE\r\n" + ("\r\n" * 50000))
+    sys.stdout.flush()
+    sys.exit(0)
 else:
     sys.exit(99)
 ''',
@@ -656,3 +660,33 @@ def test_ps1_verify_file_freshness_rejects_stale_and_allows_rewrite(wrapper: Pat
     assert res_multi.returncode == 3
     assert "stale pre-existing file" in res_multi.stderr
     assert "second_stale.md" in res_multi.stderr
+
+
+@pytest.mark.parametrize("wrapper", WRAPPERS, ids=["scripts", "skill"])
+def test_ps1_log_tail_50k_blank_lines_fast(wrapper: Path, harness: dict):
+    # Warm baseline run so PowerShell + Add-Type startup overhead is separated
+    # from the O(n) TrimEnd log-tailing cost on 50,000 blank lines.
+    t_base0 = time.perf_counter()
+    base = _run_ps1(
+        wrapper,
+        [str(harness["brief"]), str(harness["ws"]), "60"],
+        harness,
+        env_extra={"STUB_MODE": "ok"},
+    )
+    baseline_elapsed = time.perf_counter() - t_base0
+    assert base.returncode == 0, base.stderr + base.stdout
+
+    t0 = time.perf_counter()
+    res = _run_ps1(
+        wrapper,
+        [str(harness["brief"]), str(harness["ws"]), "60"],
+        harness,
+        env_extra={"STUB_MODE": "many_blank_lines"},
+    )
+    elapsed = time.perf_counter() - t0
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "DONE" in res.stdout.splitlines()
+    # Overhead over baseline (and standalone log-tailing) must be well under 2s
+    assert (elapsed - baseline_elapsed) < 2.0, (
+        f"50k blank lines took {elapsed:.3f}s (baseline {baseline_elapsed:.3f}s)"
+    )
