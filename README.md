@@ -35,8 +35,8 @@ claude plugin install antigravity-delegate@ai-research-skills --scope user
 | Client | How to load |
 |---|---|
 | **Claude Code** | Install via `ai-research-skills` marketplace above |
-| **Google Antigravity** | Native root `plugin.json` + `skills/antigravity-delegate/` (or copy to `~/.agents/skills/`) |
-| **Codex CLI / Gemini CLI / Cursor** | Copy `skills/antigravity-delegate/` (`SKILL.md` + `scripts/`) into your host's skills or rules directory |
+| **Google Antigravity** | `agy plugin install <path-to-clone>` (or `.agents/plugins/`), or copy `skills/antigravity-delegate/` to `~/.agents/skills/` (App/CLI) / `~/.gemini/config/skills/` (IDE) |
+| **Codex CLI / Gemini CLI / Cursor** | Copy `skills/antigravity-delegate/` (`SKILL.md` + `scripts/`) into workspace `.agents/skills/` or your host's skills directory |
 
 <details>
 <summary>Alternative installation: portable skill or Google-native marker</summary>
@@ -65,6 +65,8 @@ sh scripts/run_agy.sh /abs/path/task.md /abs/path/workspace 300 \
 powershell -File scripts/run_agy.ps1 -BriefPath C:\abs\path\task.md -Workspace C:\abs\path\workspace -Timeout 300 `
   -VerifyFile result.md -ScopeCheck -Allowed src/target.py
 ```
+
+On Windows PowerShell 5.1, ensure your execution policy allows running local `.ps1` scripts (see Microsoft's [`about_scripts`](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_scripts?view=powershell-5.1)).
 
 Optional per-call overrides (omitted flags keep native `agy` settings untouched):
 

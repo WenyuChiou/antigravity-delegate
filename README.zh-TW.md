@@ -35,8 +35,8 @@ claude plugin install antigravity-delegate@ai-research-skills --scope user
 | 客戶端 | 載入方式 |
 |---|---|
 | **Claude Code** | 使用上方 `ai-research-skills` marketplace 指令安裝 |
-| **Google Antigravity** | 原生根目錄 `plugin.json` + `skills/antigravity-delegate/`（或複製到 `~/.agents/skills/`） |
-| **Codex CLI / Gemini CLI / Cursor** | 複製 `skills/antigravity-delegate/`（保留 `SKILL.md` 與 `scripts/`）到目標工具的 skills 或規則目錄 |
+| **Google Antigravity** | 執行 `agy plugin install <path-to-clone>`（或放入 `.agents/plugins/`），或將 `skills/antigravity-delegate/` 複製到 `~/.agents/skills/`（App/CLI）／`~/.gemini/config/skills/`（IDE） |
+| **Codex CLI / Gemini CLI / Cursor** | 將 `skills/antigravity-delegate/`（保留 `SKILL.md` 與 `scripts/`）複製到工作區 `.agents/skills/` 或目標工具的 skills 目錄 |
 
 <details>
 <summary>其他安裝方式：可攜式 skill 目錄或 Google 原生標記</summary>
@@ -65,6 +65,8 @@ sh scripts/run_agy.sh /abs/path/task.md /abs/path/workspace 300 \
 powershell -File scripts/run_agy.ps1 -BriefPath C:\abs\path\task.md -Workspace C:\abs\path\workspace -Timeout 300 `
   -VerifyFile result.md -ScopeCheck -Allowed src/target.py
 ```
+
+在 Windows PowerShell 5.1 執行時，請確認執行原則允許執行本機 `.ps1` 指令碼（詳見 Microsoft [`about_scripts`](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_scripts?view=powershell-5.1) 說明）。
 
 可選的單次執行參數覆寫（未指定時維持 `agy` 既有預設）：
 
