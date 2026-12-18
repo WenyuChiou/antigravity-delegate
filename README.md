@@ -1,5 +1,8 @@
 # antigravity-delegate
 
+[![Test](https://github.com/WenyuChiou/antigravity-delegate/actions/workflows/test.yml/badge.svg)](https://github.com/WenyuChiou/antigravity-delegate/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > [繁體中文](README.zh-TW.md) · [Compatibility notes](COMPATIBILITY.md)
 
 Delegate bounded, non-honesty-critical mechanical coding subtasks to **Google Antigravity CLI (`agy`)** via a brief file — keeping planning, review, and final acceptance in your primary agent.
@@ -29,6 +32,12 @@ claude plugin install antigravity-delegate@ai-research-skills --scope user
 
 **Prerequisite:** `agy` CLI installed and signed in (`agy --version`).
 
+| Client | How to load |
+|---|---|
+| **Claude Code** | Install via `ai-research-skills` marketplace above |
+| **Google Antigravity** | Native root `plugin.json` + `skills/antigravity-delegate/` (or copy to `~/.agents/skills/`) |
+| **Codex CLI / Gemini CLI / Cursor** | Copy `skills/antigravity-delegate/` (`SKILL.md` + `scripts/`) into your host's skills or rules directory |
+
 <details>
 <summary>Alternative installation: portable skill or Google-native marker</summary>
 
@@ -52,8 +61,8 @@ sh scripts/run_agy.sh /abs/path/task.md /abs/path/workspace 300 \
 ```
 
 ```powershell
-# Windows PowerShell
-pwsh -File scripts/run_agy.ps1 -BriefFile C:\abs\path\task.md -Workspace C:\abs\path\workspace -Timeout 300 `
+# Windows PowerShell 5.1+ (powershell or pwsh)
+powershell -File scripts/run_agy.ps1 -BriefPath C:\abs\path\task.md -Workspace C:\abs\path\workspace -Timeout 300 `
   -VerifyFile result.md -ScopeCheck -Allowed src/target.py
 ```
 
@@ -79,7 +88,7 @@ Check available IDs and effort levels on your machine with `agy models` and `agy
 
 ## Wrapper safeguards & tests
 
-- **Bounded timeout & signal cleanup:** Enforces wall-clock deadline (`TIMEOUT`), kills orphaned child process groups (`SIGKILL` / Windows Job Object), and caps logs cleanly.
+- **Bounded timeout & signal cleanup:** Enforces wall-clock deadline (`TIMEOUT`), kills orphaned child process groups (`SIGKILL` / Windows Job Object), and caps logs at 10 MiB.
 - **Result contract (`--verify-file` / `--verify-sentinel`):** Exits with code `3` if `agy` claims completion when a named output file is missing, empty, stale from pre-run, or missing the sentinel.
 - **Opt-in scope check (`--scope-check`):** Verifies changes stayed inside `--allowed` / `--expected` paths via `research-hub context check-scope`.
 - **Auth/quota classification:** Refines nonzero CLI failures matching credential/quota errors to exit `4` with a re-auth hint (successful runs are never reclassified).

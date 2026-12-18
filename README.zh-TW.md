@@ -1,5 +1,8 @@
 # antigravity-delegate
 
+[![Test](https://github.com/WenyuChiou/antigravity-delegate/actions/workflows/test.yml/badge.svg)](https://github.com/WenyuChiou/antigravity-delegate/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > [English](README.md) · [相容性說明](COMPATIBILITY.md)
 
 透過精簡任務書（brief file）將**有明確邊界、非誠實關鍵（non-honesty-critical）的機械性編碼子任務**委派給 **Google Antigravity CLI (`agy`)** 執行，同時把規劃、審查與最終驗收留在主控 agent 手上。
@@ -29,6 +32,12 @@ claude plugin install antigravity-delegate@ai-research-skills --scope user
 
 **前置需求：** 本機已安裝並登入 `agy` CLI（可用 `agy --version` 確認）。
 
+| 客戶端 | 載入方式 |
+|---|---|
+| **Claude Code** | 使用上方 `ai-research-skills` marketplace 指令安裝 |
+| **Google Antigravity** | 原生根目錄 `plugin.json` + `skills/antigravity-delegate/`（或複製到 `~/.agents/skills/`） |
+| **Codex CLI / Gemini CLI / Cursor** | 複製 `skills/antigravity-delegate/`（保留 `SKILL.md` 與 `scripts/`）到目標工具的 skills 或規則目錄 |
+
 <details>
 <summary>其他安裝方式：可攜式 skill 目錄或 Google 原生標記</summary>
 
@@ -52,8 +61,8 @@ sh scripts/run_agy.sh /abs/path/task.md /abs/path/workspace 300 \
 ```
 
 ```powershell
-# Windows PowerShell
-pwsh -File scripts/run_agy.ps1 -BriefFile C:\abs\path\task.md -Workspace C:\abs\path\workspace -Timeout 300 `
+# Windows PowerShell 5.1+ (powershell 或 pwsh)
+powershell -File scripts/run_agy.ps1 -BriefPath C:\abs\path\task.md -Workspace C:\abs\path\workspace -Timeout 300 `
   -VerifyFile result.md -ScopeCheck -Allowed src/target.py
 ```
 
@@ -97,7 +106,7 @@ sh tests/test_run_agy.sh
 - **歷史基準測試（`mc11` / `mc12`）：** 早期未強化前版本於 2026-07 通過預先註冊的 `k=5` 可靠度測試（`5/5 PASS`，含範圍內編輯、誘餌檔未碰觸與明確問題回報，零 git 操作），紀錄於 [`fable-method-harness`](https://github.com/WenyuChiou/fable-method-harness)。
 - **保留旗標原因：** 當時實測顯示 `--print` 若未搭配 `--mode accept-edits` 與 `--dangerously-skip-permissions`，會在非互動環境靜默結束而不寫檔，因此 wrapper 仍保留此明確模式並僅建議用於授權明確的工作目錄。
 - **結束碼判讀：** `agy` 本身也可能回傳 `2`/`3`/`4`，請以 stderr 輸出的 wrapper 前綴判斷是否為包裝器攔截。
-- `--model` / `--effort` 傳遞與 `0.1.4`–`0.1.7` 強化細節請見 [COMPATIBILITY.md](COMPATIBILITY.md)。
+- `--model` / `--effort` 傳遞與 `0.1.4`–`0.1.7` 強化細節請見[相容性說明](COMPATIBILITY.md)。
 
 </details>
 
