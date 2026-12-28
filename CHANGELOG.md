@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- `SKILL.md` is now about 2 KB instead of 10 KB. The text of the long version moved, unchanged, to `references/full-guide.md` (mirrored at the repo root like the scripts) and loads only when needed. Same scores as the long version on the maintainer's offline benchmark (1 task, 3 runs, stand-in CLI, one Claude model), at 46% lower cost per run. Not tested against the real CLI. The plain-skill path, the workspace limit and the no-git line in the brief were added after that test.
+
 ## [0.1.7] - 2026-12-16
 
 - Replace regex trailing-newline trimming (`-replace '(\r?\n)+$', ''`) in `scripts/run_agy.ps1` and `skills/antigravity-delegate/scripts/run_agy.ps1` with linear-time `.TrimEnd([char[]]@("`r", "`n"))` to avoid quadratic backtracking on logs with long blank-line runs.

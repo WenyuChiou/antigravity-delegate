@@ -36,12 +36,12 @@ claude plugin install antigravity-delegate@ai-research-skills --scope user
 |---|---|
 | **Claude Code** | Install via `ai-research-skills` marketplace above |
 | **Google Antigravity** | `agy plugin install <path-to-clone>` (or `.agents/plugins/`), or copy `skills/antigravity-delegate/` to `~/.agents/skills/` (App/CLI) / `~/.gemini/config/skills/` (IDE) |
-| **Codex CLI / Gemini CLI / Cursor** | Copy `skills/antigravity-delegate/` (`SKILL.md` + `scripts/`) into workspace `.agents/skills/` or your host's skills directory |
+| **Codex CLI / Gemini CLI / Cursor** | Copy `skills/antigravity-delegate/` (`SKILL.md`, `scripts/`, `references/`) into workspace `.agents/skills/` or your host's skills directory |
 
 <details>
 <summary>Alternative installation: portable skill or Google-native marker</summary>
 
-- **Portable skill:** Copy `skills/antigravity-delegate/` (keeping `SKILL.md` and `scripts/` together) into your host's skills directory.
+- **Portable skill:** Copy `skills/antigravity-delegate/` (keeping `SKILL.md`, `scripts/` and `references/` together) into your host's skills directory.
 - **Native plugin marker:** Root `plugin.json` plus `skills/*/SKILL.md` follows the minimal Google Antigravity plugin layout (no hooks, MCP servers, or extra permissions).
 
 </details>
