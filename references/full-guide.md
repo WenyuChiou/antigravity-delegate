@@ -48,7 +48,7 @@ Four legacy facts behind the explicit wrapper flags:
    OAuth codes into delegated non-interactive tasks.
 
 Canonical invocation (or use `scripts/run_agy.sh` / `scripts/run_agy.ps1`
-— `v0.1.7` — which wraps the flags below with these safeguards):
+— `v0.1.8` — which wraps the flags below with these safeguards):
 
 - **Pre-flight & process hygiene:** Verifies `agy` is available, closes child
   stdin, installs cleanup traps, normalizes MSYS2 `/c/...` paths on Git Bash,
