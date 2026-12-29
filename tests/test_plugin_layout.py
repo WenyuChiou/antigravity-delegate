@@ -27,6 +27,9 @@ def test_claude_plugin_manifest_and_skill_layout_are_installable():
     assert manifest["version"] == "0.1.7"
     assert skill_path.is_file()
     assert skill_path.read_bytes() == (ROOT / "SKILL.md").read_bytes()
+    guide = Path("references") / "full-guide.md"
+    assert "](references/full-guide.md)" in skill_path.read_text(encoding="utf-8")
+    assert (skill_path.parent / guide).read_bytes() == (ROOT / guide).read_bytes()
     assert installed_wrapper.is_file()
     assert installed_wrapper.read_bytes() == (ROOT / "scripts" / "run_agy.sh").read_bytes()
     assert installed_ps1.is_file()

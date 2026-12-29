@@ -36,12 +36,12 @@ claude plugin install antigravity-delegate@ai-research-skills --scope user
 |---|---|
 | **Claude Code** | 使用上方 `ai-research-skills` marketplace 指令安裝 |
 | **Google Antigravity** | 執行 `agy plugin install <path-to-clone>`（或放入 `.agents/plugins/`），或將 `skills/antigravity-delegate/` 複製到 `~/.agents/skills/`（App/CLI）／`~/.gemini/config/skills/`（IDE） |
-| **Codex CLI / Gemini CLI / Cursor** | 將 `skills/antigravity-delegate/`（保留 `SKILL.md` 與 `scripts/`）複製到工作區 `.agents/skills/` 或目標工具的 skills 目錄 |
+| **Codex CLI / Gemini CLI / Cursor** | 將 `skills/antigravity-delegate/`（保留 `SKILL.md`、`scripts/` 與 `references/`）複製到工作區 `.agents/skills/` 或目標工具的 skills 目錄 |
 
 <details>
 <summary>其他安裝方式：可攜式 skill 目錄或 Google 原生標記</summary>
 
-- **可攜式 skill：** 直接複製 `skills/antigravity-delegate/`（保留內部的 `SKILL.md` 與 `scripts/`）到目標工具的 skills 目錄。
+- **可攜式 skill：** 直接複製 `skills/antigravity-delegate/`（保留內部的 `SKILL.md`、`scripts/` 與 `references/`）到目標工具的 skills 目錄。
 - **Google 原生 plugin 標記：** 根目錄 `plugin.json` 與 `skills/*/SKILL.md` 採最小化宣告設計（不含額外 hooks、MCP 伺服器或系統權限）。
 
 </details>
