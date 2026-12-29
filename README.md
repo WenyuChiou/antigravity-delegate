@@ -7,7 +7,7 @@
 
 Delegate bounded, non-honesty-critical mechanical coding subtasks to **Google Antigravity CLI (`agy`)** via a brief file — keeping planning, review, and final acceptance in your primary agent.
 
-Part of [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) (`v0.1.7`).
+Part of [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) (`v0.1.8`).
 
 ---
 
@@ -103,12 +103,12 @@ sh tests/test_run_agy.sh
 ```
 
 <details>
-<summary>Verification provenance, exit codes & July 2026 CLI contract notes (v0.1.7)</summary>
+<summary>Verification provenance, exit codes & July 2026 CLI contract notes (v0.1.8)</summary>
 
 - **Historical probe (`mc11` / `mc12`):** The pre-hardening July 2026 probe (`agy 1.0.10+`) passed a 5/5 pre-registered reliability gate (`k=5`, scoped edit + untouched decoy + explicit question escalation, zero git ops) recorded in [`fable-method-harness`](https://github.com/WenyuChiou/fable-method-harness).
 - **Explicit flags kept by wrappers:** The July probe observed bare `--print` exiting silently without editing unless `--mode accept-edits` and `--dangerously-skip-permissions` were combined inside an explicitly granted `--add-dir` workspace.
 - **Exit-code note:** `agy` may natively exit `2`, `3`, or `4` — distinguish wrapper-injected errors via the emitted stderr prefix rather than the exit number alone.
-- See [COMPATIBILITY.md](COMPATIBILITY.md) for current Google CLI docs comparison, `--model` / `--effort` pass-through details, and v0.1.4–v0.1.7 changes.
+- See [COMPATIBILITY.md](COMPATIBILITY.md) for current Google CLI docs comparison, `--model` / `--effort` pass-through details, and v0.1.4–v0.1.8 changes.
 
 </details>
 

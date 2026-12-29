@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-28
+
 - `SKILL.md` is now about 2 KB instead of 10 KB. The text of the long version moved, unchanged, to `references/full-guide.md` (mirrored at the repo root like the scripts) and loads only when needed. Same scores as the long version on the maintainer's offline benchmark (1 task, 3 runs, stand-in CLI, one Claude model), at 46% lower cost per run. Not tested against the real CLI. The path without `CLAUDE_PLUGIN_ROOT`, the workspace limit, the no-git line and result file in the brief, and reading the full diff were added after that test.
+- README: the PowerShell example uses `-BriefPath`. The former `-BriefFile` was rejected with exit `2`.
+- Known limit: `--verify-file` expects a file with content, so it reports a failure for a file the task was meant to delete or empty.
 
 ## [0.1.7] - 2026-12-16
 
